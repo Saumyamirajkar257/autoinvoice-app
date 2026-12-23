@@ -36,7 +36,8 @@ export default function Mail() {
       } else {
         if (
           path === '/mail' &&
-          mode === 'SMTP' &&
+          mode !== 'Disabled' &&
+          mode !== 'Local capture' &&
           flags.some(([k]) => prefs[k] && !data.mail?.[k]) &&
           !confirm(
             'Activate live emails? Existing overdue invoices can trigger reminders immediately.',
@@ -68,15 +69,15 @@ export default function Mail() {
           </div>
           {disabled ? (
             <p>
-              Set EMAIL_MODE to smtp and configure the sender on the server. Restart the API to
-              connect.
+              Set EMAIL_MODE to api or smtp and configure the sender on the server. Restart the API
+              to connect.
             </p>
           ) : (
             <div className="bar">
               <p>
                 {mode === 'Local capture'
                   ? 'Test inbox only. Messages stay on this computer.'
-                  : 'SMTP acceptance does not confirm delivery to an inbox.'}
+                  : 'Provider acceptance does not confirm delivery to an inbox.'}
               </p>
               <button type="button" disabled={pending} onClick={() => run('/mail/test')}>
                 Test connection

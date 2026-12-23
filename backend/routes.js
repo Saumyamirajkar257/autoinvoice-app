@@ -292,10 +292,10 @@ router.post(
     } catch (e) {
       const code = e?.code || (e?.responseCode ? 'SMTP_' + e.responseCode : '')
       const hint =
-        code === 'EAUTH' || code === 'SMTP_535'
-          ? ' Authentication rejected — check EMAIL_FROM and EMAIL_APP_PASSWORD.'
+        code === 'EAUTH' || code === 'SMTP_535' || code === 'HTTP_401' || code === 'HTTP_403'
+          ? ' Authentication rejected — check EMAIL_FROM and your email API key/password.'
           : ['ETIMEDOUT', 'ECONNECTION', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code)
-            ? ' Outbound SMTP port unreachable — this host may block SMTP ports 465/587.'
+            ? ' Outbound SMTP port unreachable — set EMAIL_MODE=api with Brevo or Resend over HTTPS.'
             : ''
       res
         .status(422)
