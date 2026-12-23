@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy"
+    "preview": "npm run build && wrangler dev --config wrangler.jsonc",
+    "deploy": "npm run build && wrangler deploy --config wrangler.jsonc",
+    "check:cloudflare": "wrangler deploy --config wrangler.jsonc --dry-run --outdir ../tmp/wrangler"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",

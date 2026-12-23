@@ -20,3 +20,7 @@ Production build and real signup-to-receipt browser run passed. 16 signed-in vie
 ## Harden recovery, scheduling and mobile workflows with browser and PDF regression evidence
 
 Restored snapshots into a fresh directory. Added scheduling by explicit review, protected PNG attachments, server-only disabled gateway boundary, corrected phone table layout, reduced duplicate saves. Legacy browser suite failed its local-storage shortcut and obsolete selector after migration. Updated suite passed on isolated production build. Node 8/8. 24 PDFs / 114 pages. Both dependency audits reported zero after compatible fixes and a rimraf override. Follow-up: local server smoke test, handoff and release requirements.
+
+## Document internship demo, API, verification and release gates
+
+Final local run on localhost:3000 and localhost:5000. Root and health 200, unauthenticated workspace 401. Updated browser suite, 8 Node tests, legacy utilities and PDF extraction passed. Wrangler dry run packaged 26 assets after explicitly selecting wrangler.jsonc. README, docs/ENGINEERING.md and docs/DELIVERY.md record evidence and limitations. No push or deployment. Remaining work includes credential revocation, history reconciliation, database migration, hosted provider checks, payment adapter and tax review.

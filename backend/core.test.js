@@ -73,6 +73,10 @@ test('isolated accounts, lifecycle, reconciliation, portal and conversion', asyn
     (await call('auth/signup', { fullName: 'Test', email, password: 'private-test-only' })).token
   const other = await signup('other@example.invalid')
   token = await signup('owner@example.invalid')
+  await call('auth/login', { email: 'owner@example.invalid', password: 'wrong' }, 401)
+  token = (
+    await call('auth/login', { email: 'owner@example.invalid', password: 'private-test-only' })
+  ).token
   const owner = token
   await call('admin/overview', undefined, 403)
   await call(
@@ -83,6 +87,12 @@ test('isolated accounts, lifecycle, reconciliation, portal and conversion', asyn
   )
   const clientId = (await call('clients', { company: 'Test' })).clients[0].id
   await call('clients', { company: 'Test' }, 422)
+  await call('clients/import', [{ company: 'Another' }, { company: 'Test' }], 422)
+  assert.equal((await call('clients')).length, 1)
+  await call('products/import', [{ description: 'Service', rate: 120, sku: 'ABC' }])
+  const product = (await call('products'))[0]
+  await call('products/' + product.id, { ...product, archived: true }, 200, 'PUT')
+  assert.equal((await call('products'))[0].archived, true)
   await call(
     'expenses',
     { receipt: 'data:image/png;base64,AAAA', title: 'X', category: 'Y', amount: 10, date: today() },
@@ -114,6 +124,9 @@ test('isolated accounts, lifecycle, reconciliation, portal and conversion', asyn
   await call(portal + '/confirm-payment', pay, 422)
   token = owner
   const id = pending.payments[0].id
+  assert.equal(pending.payments[0].reference, undefined)
+  assert.equal(pending.requestKey, undefined)
+  assert.equal(pending.items[0].productId, undefined)
   assert.equal(balance((await call(url + 'verify', { id })).invoices[0]), 7800)
   await call(url + 'verify', { id }, 422)
   await call(url + 'record-payment', { ...pay, reference: 'another', amount: 90 }, 422)
@@ -147,6 +160,15 @@ test('isolated accounts, lifecycle, reconciliation, portal and conversion', asyn
   await call('invoices/' + draft.id, { ...draft, issue: true }, 200, 'PUT')
   const note = (await call('invoices/' + draft.id + '/credit', { reason: 'Returned' })).invoices[0]
   assert.equal(note.kind, 'Credit note')
+  const drafts = await call('invoices', { ...doc, clientId })
+  const revision = drafts.invoices[0]
+  const editPath = 'invoices/' + revision.id
+  await call(editPath, { ...revision, notes: 'first revision' }, 200, 'PUT')
+  await call(editPath, { ...revision, notes: 'stale revision' }, 422, 'PUT')
+  await call(editPath + '/cancel', {})
+  await call(editPath + '/record-payment', pay, 422)
+  await call('clients/' + clientId, { company: 'Test', archived: true }, 200, 'PUT')
+  assert((await call('invoices')).some((x) => x.id === d.id))
   const backup = path.join(temp(), 'backup.json')
   const target = path.join(temp(), 'restored')
   const { snapshot, restore } = require('./backup')

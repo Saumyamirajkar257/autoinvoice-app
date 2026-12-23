@@ -134,10 +134,7 @@ app.use((err, req, res, next) => {
 module.exports = app
 if (require.main === module)
   app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
-    console.log(`=============================================`)
-    console.log(`🛡️  AutoInvoice Backend Hardened on port ${PORT}`)
-    console.log(`📍 API Base URL: http://localhost:${PORT}/api`)
-    console.log(`🔒 Environment: ${process.env.NODE_ENV}`)
-    console.log(`📧 Email Provider: ${process.env.EMAIL_PROVIDER || 'smtp'}`)
-    console.log(`=============================================`)
+    const mode = process.env.EMAIL_MODE === 'smtp' ? 'SMTP' : 'mock'
+    console.log('AutoInvoice API listening on port', PORT)
+    console.log('Email transport', mode)
   })
