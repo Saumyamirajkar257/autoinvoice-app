@@ -152,19 +152,7 @@ export default function Studio() {
   if (!p.businessName) problem = 'Add a business name to preview, save or issue this document.'
   async function submit(issue) {
     if (problem || busy) return
-    if (
-      issue &&
-      !confirm(
-        'Issue this document? It will be locked for editing.' +
-          (d.kind === 'Invoice' &&
-          d.clientEmail &&
-          (saved?.schedule ? data.mail?.autoRecurring : data.mail?.autoInvoice) &&
-          data.config.email !== 'Disabled'
-            ? ' Queue email to ' + d.clientEmail + ' via ' + data.config.email + '.'
-            : ''),
-      )
-    )
-      return
+    if (issue && !confirm('Issue this document? It will be locked for editing.')) return
     wait(true)
     try {
       const w = await write(

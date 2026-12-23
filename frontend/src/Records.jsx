@@ -380,15 +380,7 @@ export default function Records() {
         <>
           <p>
             Automatic issue creates locked invoices on the next date in{' '}
-            {data.mail?.timezone || 'Asia/Kolkata'}. Recurring email delivery is{' '}
-            {data.mail?.autoRecurring ? (
-              data.config.email
-            ) : (
-              <>
-                off (<Link to="/settings">enable in Settings</Link>)
-              </>
-            )}
-            .
+            {data.mail?.timezone || 'Asia/Kolkata'}.
           </p>
           {current?.failure && <p role="alert">{current.failure}</p>}
           {current &&
@@ -522,50 +514,6 @@ export default function Records() {
                 </p>
               )),
             )}
-          {k === 'clients' && history.some(active) && (
-            <>
-              {current.email && data.config.email !== 'Disabled' && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (
-                      !confirm(
-                        'Queue a statement for ' +
-                          current.email +
-                          ' via ' +
-                          data.config.email +
-                          '?',
-                      )
-                    )
-                      return
-                    wait(true)
-                    try {
-                      await write('/clients/' + id + '/statement', { key: crypto.randomUUID() })
-                      tell('Statement queued')
-                    } catch (e) {
-                      fail(e.message)
-                    } finally {
-                      wait(false)
-                    }
-                  }}
-                >
-                  Email statement
-                </button>
-              )}
-              <details>
-                <summary>Communication history</summary>
-                {[
-                  ...history.flatMap((d) => d.deliveries),
-                  ...(data.statements || []).filter((j) => j.clientId === id),
-                ].map((j) => (
-                  <p key={j.key}>
-                    {j.time.slice(0, 10)} · {j.subject || j.kind} · {j.status}
-                  </p>
-                ))}
-              </details>
-            </>
-          )}
           {history.length > 0 && (
             <button type="button" onClick={() => window.print()}>
               Print statement
@@ -635,7 +583,7 @@ export default function Records() {
         title={title}
         sub={
           k === 'recurring'
-            ? 'Choose manual drafts or automatic issue. Manage scheduled email in Settings.'
+            ? 'Choose manual drafts or automatic issue.'
             : rows.length + (rows.length === 1 ? ' record' : ' records')
         }
       >

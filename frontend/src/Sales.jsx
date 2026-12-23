@@ -536,14 +536,7 @@ export default function Sales() {
                     <button onClick={() => act('reject', { id: p.id })}>Reject</button>
                   </>
                 ) : (
-                  p.status !== 'Rejected' && (
-                    <>
-                      <Download path={path} receipt={p.id} />
-                      {p.status === 'Verified' && canSend && d.clientEmail && (
-                        <button onClick={() => compose('Receipt', p.id)}>Email receipt</button>
-                      )}
-                    </>
-                  )
+                  p.status !== 'Rejected' && <Download path={path} receipt={p.id} />
                 )}
               </div>
             </div>
@@ -576,20 +569,13 @@ export default function Sales() {
                 <button onClick={() => act('share')}>
                   {url ? 'Replace link' : 'Create private link'}
                 </button>
-                {!canSend && <Link to="/settings">Configure email</Link>}
-                {canSend && d.clientEmail && (
-                  <>
-                    <button onClick={() => compose('Document')}>Email PDF</button>
-                    {payable && <button onClick={() => compose('Reminder')}>Reminder</button>}
-                  </>
-                )}
               </div>
               {payable && d.clientEmail && (
                 <details>
                   <summary>
                     {d.remindOn ? 'Review reminder on ' + d.remindOn : 'Schedule reminder review'}
                   </summary>
-                  <p>Get an in-app notification on this date. You review and send the email.</p>
+                  <p>Get an in-app notification on this date to follow up with your client.</p>
                   <input
                     type="date"
                     aria-label="Reminder date"
