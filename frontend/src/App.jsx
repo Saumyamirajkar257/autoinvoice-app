@@ -81,6 +81,7 @@ export default function App() {
     if (!token || key === 'pay') return
     const abort = new AbortController()
     const expired = () => {
+      abort.abort()
       sessionStorage.removeItem('invoice.session')
       setToken(null)
       set(null)

@@ -36,3 +36,7 @@ Captured real multipart messages over loopback SMTP. Tested temporary failure, b
 ## Refine billing workspace, live proofs, delivery controls and payment workflows
 
 Added the interactive dashboard, setup rail, saved branding, full-size sample proofs, delivery settings, statements, date filtering, preview dialog, CSV selection and payment and credit shortcuts. Fixed an address regression in customer links. Fourteen backend tests, 192 responsive checks, 41 legacy checks, 106 dev navigation clicks and 32 A4 files passed. Expanded control rerun in progress.
+
+## Keep session expiry guidance visible during API recovery
+
+Abort the active workspace fetch when a session expires so its response cannot overwrite the sign-in guidance. Recovery and automation passed 62 interactions on the rebuilt UI, including the new payment and credit note selectors.
