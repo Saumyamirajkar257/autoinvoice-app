@@ -261,11 +261,12 @@ export default function App() {
                             ? data[key].find((x) => x.id === id)
                             : null
                           return (
-                            rec?.company ||
-                            rec?.title ||
-                            rec?.description ||
-                            rec?.source ||
-                            id.slice(0, 14)
+                            (key === 'invoices'
+                              ? id
+                              : rec?.company ||
+                                rec?.title ||
+                                rec?.description ||
+                                (key === 'recurring' ? rec?.source : null)) || id.slice(0, 14)
                           )
                         })())}
               </span>

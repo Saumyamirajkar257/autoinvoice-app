@@ -289,8 +289,17 @@ router.post(
     try {
       await mail.verify()
       res.json({ mode: mail.mode() })
-    } catch {
-      res.status(422).json({ error: 'Connection failed. Check server configuration.' })
+    } catch (e) {
+      const code = e?.code || (e?.responseCode ? 'SMTP_' + e.responseCode : '')
+      const hint =
+        code === 'EAUTH' || code === 'SMTP_535'
+          ? ' Authentication rejected — check EMAIL_FROM and EMAIL_APP_PASSWORD.'
+          : ['ETIMEDOUT', 'ECONNECTION', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code)
+            ? ' Outbound SMTP port unreachable — this host may block SMTP ports 465/587.'
+            : ''
+      res
+        .status(422)
+        .json({ error: 'Connection failed.' + hint + (code ? ' (' + code + ')' : '') })
     }
   }),
 )
