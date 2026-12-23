@@ -167,7 +167,6 @@ async function render(d, receipt) {
     d.kind === 'Credit note'
       ? 'Adjustment'
       : (d.kind === 'Quotation' ? 'Valid until   ' : 'Due   ') + (d.due || 'On receipt')
-  const status = 'Status   ' + d.status
   const place = 'Place of supply   ' + (d.place || 'Unspecified')
   function divider() {
     y += 12
@@ -184,16 +183,16 @@ async function render(d, receipt) {
     parties(seller, buyer, 9)
     divider()
     pair(variant === 6 && (!p.headerStyle || p.headerStyle === 'Default') ? place : date, due)
-    pair(status, variant === 6 && (!p.headerStyle || p.headerStyle === 'Default') ? '' : place)
+    if (!(variant === 6 && (!p.headerStyle || p.headerStyle === 'Default'))) pair(place, '')
   } else if (variant === 7) {
     pair(d.client, p.businessName, 13, accent)
     pair(buyer, seller, 9, muted)
     divider()
-    pair(date + '\n' + place, due + '\n' + status)
+    pair(date + '\n' + place, due)
   } else if (variant === 2) {
     pair(date, 'Bill to', 10, muted)
     pair(due, d.client, 13, ink)
-    pair([place, status].join('\n'), buyer, 9)
+    pair(place, buyer, 9)
     divider()
     pair(p.businessName, seller, 10, muted)
   } else if (variant === 4) {
@@ -207,17 +206,17 @@ async function render(d, receipt) {
     divider()
     pair('Bill to', date, 10, muted)
     pair(d.client, due, 12, accent)
-    pair(buyer, status + '\n' + place, 9)
+    pair(buyer, place, 9)
   } else if (variant === 5) {
     pair('Prepared for', date, 10, muted)
     pair(d.client, due, 14, accent)
-    pair(buyer, status + '\n' + place, 9)
+    pair(buyer, place, 9)
     divider()
     block(seller.split('\n').join('   /   '), 9, muted)
   } else {
     if (variant === 1) {
       pair(date, due)
-      pair(status, place)
+      pair(place, '')
       divider()
     }
     pair('From', 'Bill to', 9, muted)
@@ -226,7 +225,7 @@ async function render(d, receipt) {
     if (variant !== 1) {
       divider()
       pair(date, due)
-      pair(status, place)
+      pair(place, '')
     }
   }
   if (d.source) block('Reference   ' + d.source)
