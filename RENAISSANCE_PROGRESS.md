@@ -16,3 +16,7 @@ Baseline 41 utility, PDF extraction and 20 browser checks passed. New Node tests
 ## Connect editorial workspace, document studio, PDF renderer and customer portal
 
 Production build and real signup-to-receipt browser run passed. 16 signed-in views x 6 widths x 2 themes with no page overflow. PDF matrix 24 files / 114 A4 pages. Reviewed contact sheets. Next: improve phone tables, empty Studio and validation, integration boundaries, restore and docs. Before image stays local because it includes the old preset account.
+
+## Harden recovery, scheduling and mobile workflows with browser and PDF regression evidence
+
+Restored snapshots into a fresh directory. Added scheduling by explicit review, protected PNG attachments, server-only disabled gateway boundary, corrected phone table layout, reduced duplicate saves. Legacy browser suite failed its local-storage shortcut and obsolete selector after migration. Updated suite passed on isolated production build. Node 8/8. 24 PDFs / 114 pages. Both dependency audits reported zero after compatible fixes and a rimraf override. Follow-up: local server smoke test, handoff and release requirements.

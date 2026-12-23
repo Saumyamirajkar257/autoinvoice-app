@@ -1,4 +1,4 @@
-const rateLimit = require('express-rate-limit');
+const rateLimit = require('express-rate-limit')
 
 /**
  * Standard API rate limiter:
@@ -11,9 +11,9 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     error: 'Too many requests',
-    message: 'Rate limit exceeded. Please wait a few minutes before trying again.'
-  }
-});
+    message: 'Rate limit exceeded. Please wait a few minutes before trying again.',
+  },
+})
 
 /**
  * Strict Auth rate limiter:
@@ -26,9 +26,9 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     error: 'Too many login attempts',
-    message: 'Too many authentication attempts from this IP. Please try again after 15 minutes.'
-  }
-});
+    message: 'Too many authentication attempts from this IP. Please try again after 15 minutes.',
+  },
+})
 
 /**
  * Email dispatch rate limiter:
@@ -41,9 +41,10 @@ const emailLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     error: 'Email limit reached',
-    message: 'Too many email requests sent. Please wait a few minutes before sending more invoices.'
-  }
-});
+    message:
+      'Too many email requests sent. Please wait a few minutes before sending more invoices.',
+  },
+})
 
 /**
  * AI Assistant rate limiter:
@@ -56,13 +57,13 @@ const aiLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     error: 'AI query limit reached',
-    message: 'You have reached the prompt rate limit. Please try again shortly.'
-  }
-});
+    message: 'You have reached the prompt rate limit. Please try again shortly.',
+  },
+})
 
 module.exports = {
   apiLimiter,
   authLimiter,
   emailLimiter,
-  aiLimiter
-};
+  aiLimiter,
+}

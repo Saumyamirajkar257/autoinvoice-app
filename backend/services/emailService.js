@@ -1,16 +1,16 @@
-const nodemailer = require('nodemailer');
+const nodemailer = require('nodemailer')
 
 /**
  * AutoInvoice Backend Email Service
  * Sends transactional emails through configurable SMTP/provider.
- * 
+ *
  * Supports: Resend, SendGrid, Gmail SMTP, or any SMTP provider
  * via environment variables.
  */
 
 // Create reusable transporter based on environment config
 function createTransporter() {
-  const provider = (process.env.EMAIL_PROVIDER || 'smtp').toLowerCase();
+  const provider = (process.env.EMAIL_PROVIDER || 'smtp').toLowerCase()
 
   if (provider === 'resend') {
     return nodemailer.createTransport({
@@ -19,9 +19,9 @@ function createTransporter() {
       secure: true,
       auth: {
         user: 'resend',
-        pass: process.env.EMAIL_API_KEY
-      }
-    });
+        pass: process.env.EMAIL_API_KEY,
+      },
+    })
   }
 
   if (provider === 'sendgrid') {
@@ -31,9 +31,9 @@ function createTransporter() {
       secure: false,
       auth: {
         user: 'apikey',
-        pass: process.env.EMAIL_API_KEY
-      }
-    });
+        pass: process.env.EMAIL_API_KEY,
+      },
+    })
   }
 
   if (provider === 'gmail') {
@@ -41,9 +41,9 @@ function createTransporter() {
       service: 'gmail',
       auth: {
         user: process.env.EMAIL_FROM,
-        pass: process.env.EMAIL_APP_PASSWORD
-      }
-    });
+        pass: process.env.EMAIL_APP_PASSWORD,
+      },
+    })
   }
 
   // Default: generic SMTP
@@ -53,13 +53,22 @@ function createTransporter() {
     secure: process.env.SMTP_SECURE === 'true',
     auth: {
       user: process.env.SMTP_USER || process.env.EMAIL_FROM,
-      pass: process.env.SMTP_PASS || process.env.EMAIL_API_KEY
-    }
-  });
+      pass: process.env.SMTP_PASS || process.env.EMAIL_API_KEY,
+    },
+  })
 }
-async function dispatch(to,subject,text,attachment){
- const transport=process.env.EMAIL_MODE!=='smtp'?nodemailer.createTransport({jsonTransport:true}):createTransporter()
- await transport.sendMail({from:process.env.EMAIL_FROM||'demo@example.invalid',to,subject,text,attachments:[attachment]})
- return process.env.EMAIL_MODE!=='smtp'?'Mock sent':'Sent'
+async function dispatch(to, subject, text, attachment) {
+  const transport =
+    process.env.EMAIL_MODE !== 'smtp'
+      ? nodemailer.createTransport({ jsonTransport: true })
+      : createTransporter()
+  await transport.sendMail({
+    from: process.env.EMAIL_FROM || 'demo@example.invalid',
+    to,
+    subject,
+    text,
+    attachments: [attachment],
+  })
+  return process.env.EMAIL_MODE !== 'smtp' ? 'Mock sent' : 'Sent'
 }
-module.exports={dispatch}
+module.exports = { dispatch }

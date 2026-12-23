@@ -1,38 +1,42 @@
-const fs = require('fs');
-const path = require('path');
-const admin = require('firebase-admin/app');
-const jwt = require('jsonwebtoken');
+const fs = require('fs')
+const path = require('path')
+const admin = require('firebase-admin/app')
+const jwt = require('jsonwebtoken')
 
 // Secret for local JWT tokens
-const JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(48).toString('hex')
-if(JWT_SECRET.length<32)throw new Error('Set a longer JWT_SECRET')
+if (process.env.HOST && !process.env.SESSION_SIGNING_KEY)
+  throw Error('Set SESSION_SIGNING_KEY for hosted mode')
+const JWT_SECRET =
+  process.env.SESSION_SIGNING_KEY || require('crypto').randomBytes(48).toString('hex')
+if (JWT_SECRET.length < 32) throw new Error('Set a longer SESSION_SIGNING_KEY')
 
 // Initialize Firebase Admin SDK safely
-let app = null;
-let firestore = null;
-const apps = admin.getApps ? admin.getApps() : (admin.apps || []);
+let app = null
+let firestore = null
+const apps = admin.getApps ? admin.getApps() : admin.apps || []
 
 if (!apps.length) {
-  const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  const serviceAccountPath =
+    process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS
   if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
     try {
-      const serviceAccount = require(path.resolve(serviceAccountPath));
+      const serviceAccount = require(path.resolve(serviceAccountPath))
       app = admin.initializeApp({
         credential: admin.cert(serviceAccount),
-        projectId: serviceAccount.project_id
-      });
-      const { getFirestore } = require('firebase-admin/firestore');
-      firestore = getFirestore(app);
-      console.log('🔥 Firebase Admin & Firestore initialized successfully');
+        projectId: serviceAccount.project_id,
+      })
+      const { getFirestore } = require('firebase-admin/firestore')
+      firestore = getFirestore(app)
+      console.log('🔥 Firebase Admin & Firestore initialized successfully')
     } catch (e) {
-      console.warn('Firebase service account initialization failed.');
+      console.warn('Firebase service account initialization failed.')
     }
   }
 } else {
-  app = apps[0];
+  app = apps[0]
   try {
-    const { getFirestore } = require('firebase-admin/firestore');
-    firestore = getFirestore(app);
+    const { getFirestore } = require('firebase-admin/firestore')
+    firestore = getFirestore(app)
   } catch (e) {}
 }
 
@@ -41,17 +45,17 @@ if (!apps.length) {
  */
 function generateToken(user) {
   const isAdmin = false
-  
+
   return jwt.sign(
     {
       uid: user.id || user.uid,
       email: user.email,
       name: user.fullName || user.name || 'User',
-      admin: isAdmin
+      admin: isAdmin,
     },
     JWT_SECRET,
-    { expiresIn: '8h', algorithm:'HS256',issuer:'autoinvoice' }
-  );
+    { expiresIn: '8h', algorithm: 'HS256', issuer: 'autoinvoice' },
+  )
 }
 
 /**
@@ -59,34 +63,36 @@ function generateToken(user) {
  * Verifies either a Firebase ID token or a local JWT token.
  */
 async function requireAuth(req, res, next) {
-  const authHeader = req.headers.authorization;
-  
+  const authHeader = req.headers.authorization
+
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ 
+    return res.status(401).json({
       error: 'Authentication required',
-      message: 'Please sign in to access this resource.'
-    });
+      message: 'Please sign in to access this resource.',
+    })
   }
 
-  const token = authHeader.split('Bearer ')[1].trim();
+  const token = authHeader.split('Bearer ')[1].trim()
   if (!token) {
     return res.status(401).json({
       error: 'Authentication required',
-      message: 'Empty authorization token provided.'
-    });
+      message: 'Empty authorization token provided.',
+    })
   }
 
   // 1. Try Firebase Admin ID token verification first if Firebase is configured
   if (app) {
     try {
-      const decodedToken = await require('firebase-admin/auth').getAuth(app).verifyIdToken(token,true);
+      const decodedToken = await require('firebase-admin/auth')
+        .getAuth(app)
+        .verifyIdToken(token, true)
       req.user = {
-        uid: 'firebase:'+decodedToken.uid,
+        uid: 'firebase:' + decodedToken.uid,
         email: decodedToken.email,
         name: decodedToken.name || decodedToken.email?.split('@')[0] || 'User',
-        admin: Boolean(decodedToken.admin)
-      };
-      return next();
+        admin: Boolean(decodedToken.admin),
+      }
+      return next()
     } catch (firebaseErr) {
       // If not a Firebase token, continue to JWT verification
     }
@@ -94,26 +100,26 @@ async function requireAuth(req, res, next) {
 
   // 2. Try JWT verification
   try {
-    const decoded = jwt.verify(token, JWT_SECRET,{algorithms:['HS256'],issuer:'autoinvoice'});
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'], issuer: 'autoinvoice' })
     req.user = {
       uid: decoded.uid,
       email: decoded.email,
       name: decoded.name || decoded.email?.split('@')[0] || 'User',
-      admin: Boolean(decoded.admin)
-    };
-    return next();
+      admin: Boolean(decoded.admin),
+    }
+    return next()
   } catch (jwtErr) {
     if (jwtErr.name === 'TokenExpiredError') {
       return res.status(401).json({
         error: 'Session expired',
-        message: 'Your session has expired. Please sign in again.'
-      });
+        message: 'Your session has expired. Please sign in again.',
+      })
     }
 
-    return res.status(401).json({ 
+    return res.status(401).json({
       error: 'Invalid credentials',
-      message: 'Unable to verify your identity. Please sign in again.'
-    });
+      message: 'Unable to verify your identity. Please sign in again.',
+    })
   }
 }
 
@@ -122,42 +128,47 @@ async function requireAuth(req, res, next) {
  * Attaches user info if token is present, but doesn't reject unauthenticated requests.
  */
 async function optionalAuth(req, res, next) {
-  const authHeader = req.headers.authorization;
-  
+  const authHeader = req.headers.authorization
+
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split('Bearer ')[1].trim();
-    
+    const token = authHeader.split('Bearer ')[1].trim()
+
     // Try Firebase if configured
     if (app) {
       try {
-        const decodedToken = await require('firebase-admin/auth').getAuth(app).verifyIdToken(token,true);
+        const decodedToken = await require('firebase-admin/auth')
+          .getAuth(app)
+          .verifyIdToken(token, true)
         req.user = {
-          uid: 'firebase:'+decodedToken.uid,
+          uid: 'firebase:' + decodedToken.uid,
           email: decodedToken.email,
           name: decodedToken.name || decodedToken.email?.split('@')[0] || 'User',
-          admin: Boolean(decodedToken.admin)
-        };
-        return next();
+          admin: Boolean(decodedToken.admin),
+        }
+        return next()
       } catch (e) {}
     }
 
     // Try JWT
     try {
-      const decoded = jwt.verify(token, JWT_SECRET,{algorithms:['HS256'],issuer:'autoinvoice'});
+      const decoded = jwt.verify(token, JWT_SECRET, {
+        algorithms: ['HS256'],
+        issuer: 'autoinvoice',
+      })
       req.user = {
         uid: decoded.uid,
         email: decoded.email,
         name: decoded.name || decoded.email?.split('@')[0] || 'User',
-        admin: Boolean(decoded.admin)
-      };
-      return next();
+        admin: Boolean(decoded.admin),
+      }
+      return next()
     } catch (e) {
-      req.user = null;
+      req.user = null
     }
   } else {
-    req.user = null;
+    req.user = null
   }
-  next();
+  next()
 }
 
 /**
@@ -166,28 +177,28 @@ async function optionalAuth(req, res, next) {
  */
 function requireAdmin(req, res, next) {
   if (!req.user || !req.user.uid) {
-    return res.status(401).json({ 
+    return res.status(401).json({
       error: 'Authentication required',
-      message: 'You must be signed in to access this admin resource.'
-    });
+      message: 'You must be signed in to access this admin resource.',
+    })
   }
 
   if (!req.user.admin) {
-    return res.status(403).json({ 
+    return res.status(403).json({
       error: 'Access denied',
-      message: 'Administrative privileges are required for this action.'
-    });
+      message: 'Administrative privileges are required for this action.',
+    })
   }
 
-  req.user.isAdmin = true;
-  next();
+  req.user.isAdmin = true
+  next()
 }
 
-module.exports = { 
-  requireAuth, 
-  requireAdmin, 
-  optionalAuth, 
-  generateToken, 
-  admin, 
-  firestore 
-};
+module.exports = {
+  requireAuth,
+  requireAdmin,
+  optionalAuth,
+  generateToken,
+  admin,
+  firestore,
+}

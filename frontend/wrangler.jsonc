@@ -3,9 +3,10 @@
   "name": "autoinvoice-frontend",
   "compatibility_date": "2026-09-18",
   "observability": {
-    "enabled": true
+    "enabled": false
   },
   "assets": {
+    "directory":"./dist",
     "not_found_handling": "single-page-application"
   }
 }
