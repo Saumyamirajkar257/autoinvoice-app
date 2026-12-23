@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import Preview from './Preview'
 import { Download, PaymentForm } from './Sales'
 import { api } from './api'
-import { balance, money, active } from './finance.mjs'
+import { balance, money, active, today } from './finance.mjs'
 export default function Portal({ token }) {
   const path = '/public/invoices/' + token
   const [d, set] = useState(),
@@ -14,6 +14,7 @@ export default function Portal({ token }) {
     try {
       set(await api(path + action, body))
     } catch (e) {
+      if (e.status === 404) set(null)
       fail(e.message)
     } finally {
       wait(false)
@@ -39,11 +40,15 @@ export default function Portal({ token }) {
             {d.client} · {d.status}
           </p>
           {error && <p role="alert">{error}</p>}
-          {d.kind === 'Quotation' && d.status !== 'Approved' && (
-            <button disabled={busy} className="primary" onClick={() => load('/approve', {})}>
-              Approve quotation
-            </button>
-          )}
+          {d.kind === 'Quotation' &&
+            d.status !== 'Approved' &&
+            (d.due < today() ? (
+              <p>This quotation has expired. Ask for an updated quotation.</p>
+            ) : (
+              <button disabled={busy} className="primary" onClick={() => load('/approve', {})}>
+                Approve quotation
+              </button>
+            ))}
           {active(d) && (
             <>
               <p>Outstanding</p>
@@ -58,6 +63,7 @@ export default function Portal({ token }) {
                     Already paid? Submit your transaction for review. This form does not move funds.
                   </p>
                   <PaymentForm
+                    key={balance(d) + ':' + d.payments.length}
                     doc={d}
                     label="Submit reference"
                     busy={busy}
@@ -73,9 +79,13 @@ export default function Portal({ token }) {
               {p.status !== 'Pending' && <Download path={path} receipt={p.id} />}
             </div>
           ))}
-          <button onClick={() => load()}>Refresh status</button>
+          <button disabled={busy} onClick={() => load()}>
+            Refresh status
+          </button>
         </div>
-        <Preview url={path + '/pdf?balance=' + balance(d)} />
+        <Preview
+          url={path + '/pdf?balance=' + balance(d) + '&status=' + encodeURIComponent(d.status)}
+        />
       </div>
     </main>
   )

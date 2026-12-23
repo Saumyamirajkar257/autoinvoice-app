@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Undo2, Redo2, Copy, Trash2, ArrowUp, ArrowDown } from 'lucide-react'
 import { useDesk, fields, Title, options } from './ui'
 import { calculate, money, today, gstPattern } from './finance.mjs'
@@ -21,6 +21,9 @@ export default function Studio() {
   const { data, section, id, go, tell, write } = useDesk(),
     p = data.profile
   const [params] = useSearchParams()
+  const { pathname, search: query, state } = useLocation()
+  const studio = pathname + query
+  const returnHere = { studio }
   const source = data.invoices.find((d) => d.id === (params.get('copy') || params.get('id')))
   const editing = id === 'edit'
   const saved = editing ? source : null
@@ -35,7 +38,7 @@ export default function Studio() {
       clientId: '',
       kind: section === 'quotations' ? 'Quotation' : 'Invoice',
       currency: 'INR',
-      template: p.template,
+      template: p.template || 'Editorial',
       terms: p.terms,
       items: [blank()],
       discountType: 'percent',
@@ -102,6 +105,27 @@ export default function Studio() {
   function items(list) {
     change({ items: list })
   }
+  function addProduct(product) {
+    if (product.currency !== d.currency) {
+      fail('The saved item uses a different currency. Select its currency before adding it.')
+      return
+    }
+    items([
+      ...d.items.filter((i) => i.description || i.rate),
+      { ...blank(), ...product, productId: product.id },
+    ])
+    find('')
+  }
+  const consumed = useRef(false)
+  useEffect(() => {
+    const added = state?.added
+    if (!added || consumed.current) return
+    consumed.current = true
+    const row = data[added.collection]?.find?.((x) => x.id === added.id)
+    if (row && added.collection === 'clients') change(select(row))
+    if (row && added.collection === 'products') addProduct(row)
+    go(studio, { replace: true, state: null })
+  }, [state])
   function move(i, j) {
     const list = [...d.items]
     list.splice(j, 0, list.splice(i, 1)[0])
@@ -125,12 +149,12 @@ export default function Studio() {
   } catch (e) {
     problem = e.message
   }
+  if (!p.businessName) problem = 'Add a business name to preview, save or issue this document.'
   async function submit(issue) {
     if (problem || busy) return
     if (issue && !confirm('Issue this document? It will be locked for editing.')) return
     wait(true)
     try {
-      sessionStorage.setItem(recovery, JSON.stringify(d))
       const w = await write(
         '/invoices' + (saved ? '/' + saved.id : ''),
         { ...d, issue },
@@ -225,6 +249,14 @@ export default function Studio() {
           Issue {d.kind.toLowerCase()}
         </button>
       </Title>
+      {!p.businessName && (
+        <div className="setup-note">
+          <span>{problem} Your edits will stay in this tab.</span>
+          <Link to="/profile" state={returnHere}>
+            Add business name
+          </Link>
+        </div>
+      )}
       {similar && (
         <p role="status">
           Check for a duplicate. <Link to={'/invoices/' + similar.id}>{similar.id}</Link> has
@@ -266,7 +298,9 @@ export default function Studio() {
           </div>
           <div className="bar">
             <h2>Bill to</h2>
-            <Link to="/clients/new">Add client</Link>
+            <Link to="/clients/new" state={returnHere}>
+              Add client
+            </Link>
           </div>
           <select
             aria-label="Choose client"
@@ -274,6 +308,16 @@ export default function Studio() {
             onChange={(e) => {
               const c = clients.find((c) => c.id === e.target.value)
               if (c) change(select(c))
+              else
+                change({
+                  clientId: '',
+                  client: '',
+                  clientEmail: '',
+                  clientGstin: '',
+                  address: '',
+                  shipping: '',
+                  place: '',
+                })
             }}
           >
             <option value="">Choose client</option>
@@ -319,20 +363,13 @@ export default function Studio() {
                 )
                 .slice(0, 8)
                 .map((x) => (
-                  <button
-                    key={x.id}
-                    onClick={() => {
-                      items([
-                        ...d.items.filter((i) => i.description || i.rate),
-                        { ...blank(), ...x, productId: x.id },
-                      ])
-                      find('')
-                    }}
-                  >
+                  <button key={x.id} onClick={() => addProduct(x)}>
                     {x.description} · {x.rate}
                   </button>
                 ))}
-              <Link to="/products/new">Add to catalogue</Link>
+              <Link to="/products/new" state={{ studio, currency: d.currency }}>
+                Add to catalogue
+              </Link>
             </div>
           )}
           {d.items.map((item, i) => {
@@ -423,7 +460,9 @@ export default function Studio() {
           </div>
           <p>
             Changes recover in this tab. Ctrl + S saves a version.{' '}
-            <Link to="/profile">Business and bank details</Link>
+            <Link to="/profile" state={returnHere}>
+              Business and bank details
+            </Link>
           </p>
           {saved?.history.map((x) => (
             <button key={x.version} onClick={() => change({ ...x, version: saved.version })}>
@@ -434,7 +473,7 @@ export default function Studio() {
             onClick={() => {
               if (confirm('Discard the local changes?')) {
                 sessionStorage.removeItem(recovery)
-                go('/invoices')
+                go(d.kind === 'Quotation' ? '/quotations' : '/invoices')
               }
             }}
           >

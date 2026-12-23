@@ -27,6 +27,8 @@ npm run dev --prefix frontend -- --host localhost --strictPort
 
 Open [the workspace](http://localhost:3000). [API health](http://localhost:5000/) should say online. The local Vite proxy maps /api to port 5000. Neither a cloud account nor an email account is needed. The local signing key is generated at startup by default. After an API restart sign in again. A browser refresh keeps the current tab's session.
 
+New accounts can choose **Skip for now** on the profile screen. All sections are accessible before setup. A business name is needed for the actual document proof and server save. Follow **Add business name** in Studio to finish setup and return to the draft. When signing in again, you start at Dashboard.
+
 See [backend configuration](backend/.env.example) and [frontend configuration](frontend/.env.example). Keep private values out of version control. Do not overwrite an existing .env. For this checkout, revoke the email provider key printed in the earlier terminal session and retire the earlier JWT secret anywhere else it is used. The new code ignores JWT_SECRET and uses SESSION_SIGNING_KEY or a fresh local key. Mail defaults to mock, even if previous provider settings exist.
 
 ## Demonstrate safely
@@ -58,12 +60,15 @@ python -m playwright install chromium
 npm run build --prefix frontend
 npm test --prefix backend
 python -X utf8 frontend/browser_check.py
+python -X utf8 frontend/browser_check.py --controls
 python -X utf8 frontend/verify_documents.py
 node frontend/test_audit_suite.mjs
 python -X utf8 frontend/test_inspect_pdfs.py
 ```
 
 The last two commands cover the previous utility and PDF fixtures. New renderer proofs are generated in tmp/pdfs and browser screenshots in tmp/screens. See the [test report](docs/DELIVERY.md) for coverage and gaps.
+
+The controls suite exercises the built site against temporary accounts. It uses mock mail, captures clipboard writes inside the test tab and checks print output via Chromium's PDF renderer. It never operates a physical printer. With Vite already running on port 3000, use `python -X utf8 frontend/browser_check.py --controls --dev --only signup` to repeat the navigation test against the development UI while keeping API traffic on the isolated test host.
 
 ## Backups
 

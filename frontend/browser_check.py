@@ -17,7 +17,8 @@ try:
     if r.status==200:break
   except OSError:time.sleep(.2)
  else:raise RuntimeError('Test host timed out')
- sys.exit(subprocess.call([sys.executable,'-X','utf8','frontend/test_e2e_playwright.py',*sys.argv[1:]],cwd=root))
+ suite='frontend/control_checks.py' if '--controls' in sys.argv else 'frontend/test_e2e_playwright.py'
+ sys.exit(subprocess.call([sys.executable,'-X','utf8',suite,*sys.argv[1:]],cwd=root))
 finally:
  host.terminate()
  host.wait()

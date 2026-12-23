@@ -16,7 +16,7 @@ export async function api(path, body, method = body ? 'POST' : 'GET', signal) {
   const data = await r.json().catch(() => {
     throw Error('API unavailable. Check the server connection.')
   })
-  if (!r.ok) throw Error(data.error || 'Request failed')
+  if (!r.ok) throw Object.assign(Error(data.error || 'Request failed'), { status: r.status })
   return data
 }
 export function save(file, name) {

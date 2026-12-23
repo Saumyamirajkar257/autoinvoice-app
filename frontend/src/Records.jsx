@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { fields, useDesk, Title, Modal, Table, csv } from './ui'
 import { money, today, templates, balance, active, currencies, minor } from './finance.mjs'
 import { save } from './api'
@@ -107,14 +107,18 @@ export default function Records() {
     [to, before] = useState(''),
     [archived, archive] = useState(false)
   const profile = k === 'profile' || k === 'templates',
-    first = !data.profile.businessName
+    first = k === 'profile' && !data.profile.businessName
+  const { state } = useLocation()
+  const studio = /^\/(invoices|quotations)\/(create|edit)(\?|$)/.test(state?.studio)
+    ? state.studio
+    : null
   const current = profile ? data.profile : data[k]?.find?.((x) => x.id === id)
   const [row, set] = useState({
     prefix: 'INV',
     template: 'Editorial',
     color: '#204c3b',
     font: 'Default',
-    currency: 'INR',
+    currency: studio && k === 'products' ? state.currency : 'INR',
     method: 'UPI',
     date: today(),
     next: today(),
@@ -126,7 +130,7 @@ export default function Records() {
   })
   const [error, fail] = useState(''),
     [busy, wait] = useState(false)
-  const change = (v) => set({ ...row, ...v }),
+  const change = (v) => set((prev) => ({ ...prev, ...v })),
     f = fields(row, change)
   const history = data.invoices.filter((d) =>
     k === 'clients' ? d.clientId === id : d.items.some((i) => i.productId === id),
@@ -183,18 +187,21 @@ export default function Records() {
       (!to || x.date <= to),
   )
   const directory = ['clients', 'products'].includes(k)
-  const close = () => go('/' + k)
+  const close = () => go(studio || '/' + k, { replace: true })
   async function persist(values) {
     wait(true)
     fail('')
     try {
-      await write(
+      const updated = await write(
         profile ? '/profile' : '/' + k + (current ? '/' + id : ''),
         values,
         current ? 'PUT' : 'POST',
       )
       tell('Saved ' + single)
-      if (profile) {
+      if (studio) {
+        const added = !current && directory ? { collection: k, id: updated[k][0].id } : null
+        go(studio, { replace: true, state: { added } })
+      } else if (profile) {
         if (first) go('/dashboard')
       } else close()
     } catch (e) {
@@ -241,6 +248,9 @@ export default function Records() {
         </div>
       )}
       <div className="formgrid">
+        {k === 'templates' &&
+          !data.profile.businessName &&
+          f('businessName', 'Business Name', 'text', { required: true })}
         {keys.map((key) =>
           f(
             key,
@@ -289,9 +299,11 @@ export default function Records() {
         <button disabled={busy} className="primary">
           {k === 'templates'
             ? 'Save default template'
-            : first
-              ? 'Open workspace'
-              : 'Save ' + single}
+            : profile && studio
+              ? 'Save and return to Studio'
+              : first
+                ? 'Open workspace'
+                : 'Save ' + single}
         </button>
         {current && directory && (
           <button type="button" onClick={() => persist({ ...row, archived: !row.archived })}>
@@ -300,13 +312,20 @@ export default function Records() {
         )}
       </div>
       {current && directory && (
-        <>
+        <section className="statement">
+          <div className="print-only">
+            <h2>{data.profile.businessName}</h2>
+            <p>{current.company || current.description}</p>
+            <p>As of {today()}</p>
+          </div>
           <h3>{k === 'clients' ? 'Client statement' : 'Usage history'}</h3>
           <Table
-            headers={['Document', 'Date', 'Total', 'Open']}
+            headers={['Document', 'Type', 'Date', 'Status', 'Total', 'Open']}
             rows={history.map((d) => [
               <Link to={'/invoices/' + d.id}>{d.id}</Link>,
+              d.kind,
               d.created,
+              d.status,
               money(d.total, d.currency),
               active(d) ? money(balance(d), d.currency) : '',
             ])}
@@ -324,7 +343,7 @@ export default function Records() {
               Print statement
             </button>
           )}
-        </>
+        </section>
       )}
     </form>
   )
@@ -335,12 +354,18 @@ export default function Records() {
           title={first ? 'Set up your business' : title}
           sub={
             first
-              ? 'Start with your business name. Fill in the rest whenever you’re ready.'
+              ? 'Only a business name is needed to save documents. You can explore first.'
               : k === 'templates'
                 ? 'Select the default for new documents. Check the full layout in Studio.'
                 : 'These details are copied into new documents.'
           }
-        />
+        >
+          {studio ? (
+            <button onClick={close}>Back to Studio</button>
+          ) : (
+            first && <Link to="/dashboard">Skip for now</Link>
+          )}
+        </Title>
         {form}
       </>
     )

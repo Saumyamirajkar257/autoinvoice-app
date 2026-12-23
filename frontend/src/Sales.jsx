@@ -119,23 +119,31 @@ export default function Sales() {
             ? x.payments.length
             : x.kind === (section === 'credits' ? 'Credit note' : 'Quotation')) &&
         (!filter || status(x) === filter || x.status === filter) &&
-        [x.id, x.client, status(x), ...x.payments.map((p) => p.reference)]
-          .join(' ')
-          .toLowerCase()
-          .includes(q.toLowerCase()),
+        (payments ||
+          [x.id, x.client, status(x), ...x.payments.map((p) => p.reference)]
+            .join(' ')
+            .toLowerCase()
+            .includes(q.toLowerCase())),
     )
     const rows = list.flatMap((x) => {
       const link = <Link to={'/invoices/' + x.id}>{x.id}</Link>
       return payments
-        ? x.payments.map((p) => [
-            link,
-            x.client,
-            p.date,
-            p.method,
-            p.reference,
-            p.status,
-            money(p.amount, x.currency),
-          ])
+        ? x.payments
+            .filter((p) =>
+              [x.id, x.client, p.date, p.method, p.reference, p.status]
+                .join(' ')
+                .toLowerCase()
+                .includes(q.toLowerCase()),
+            )
+            .map((p) => [
+              link,
+              x.client,
+              p.date,
+              p.method,
+              p.reference,
+              p.status,
+              money(p.amount, x.currency),
+            ])
         : [
             [
               link,
@@ -235,7 +243,7 @@ export default function Sales() {
   if (!d) return <p>Document unavailable.</p>
   const draft = d.status === 'Draft',
     open = !['Cancelled', 'Draft', 'Credited'].includes(d.status)
-  const url = d.link && location.origin + '/pay/' + d.link.token
+  const url = d.link?.expires > Date.now() && location.origin + '/pay/' + d.link.token
   const payable = active(d) && balance(d) > 0
   return (
     <>
@@ -314,8 +322,8 @@ export default function Sales() {
                   <div className="row">
                     <button
                       onClick={() =>
-                        navigator.clipboard
-                          .writeText(url)
+                        Promise.resolve()
+                          .then(() => navigator.clipboard.writeText(url))
                           .then(() => tell('Copied link'))
                           .catch(() => fail('Copy the customer link manually.'))
                       }

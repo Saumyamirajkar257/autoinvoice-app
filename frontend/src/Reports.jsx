@@ -176,6 +176,9 @@ export default function Reports() {
           </Link>
         )}
       </Title>
+      <p className="print-only">
+        {currency} · {from || 'Beginning'} to {to || 'Present'}
+      </p>
       <div className="row controls">
         {f('from', 'From', 'date')}
         {f('to', 'To', 'date')}

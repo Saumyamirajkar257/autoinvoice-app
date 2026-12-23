@@ -24,3 +24,7 @@ Restored snapshots into a fresh directory. Added scheduling by explicit review, 
 ## Document internship demo, API, verification and release gates
 
 Final local run on localhost:3000 and localhost:5000. Root and health 200, unauthenticated workspace 401. Updated browser suite, 8 Node tests, legacy utilities and PDF extraction passed. Wrangler dry run packaged 26 assets after explicitly selecting wrangler.jsonc. README, docs/ENGINEERING.md and docs/DELIVERY.md record evidence and limitations. No push or deployment. Remaining work includes credential revocation, history reconciliation, database migration, hosted provider checks, payment adapter and tax review.
+
+## Fix onboarding navigation and verify workspace controls before Phase II
+
+Reproduced profile redirect. Fixed skippable onboarding, return-to-draft paths, per-payment filtering, revoked portal state and statement print isolation. 374 click control run plus follow-up payment search test, 8/8 Node, existing Chromium flow and layout tests passed. Phase II plan: first transactional outbox, local SMTP tests and automatic recurrence; then partial credits, template rendering, UI, screenshots and release checks. Baseline entry 71.47 KB gzip. No real recipients or gateway integration.

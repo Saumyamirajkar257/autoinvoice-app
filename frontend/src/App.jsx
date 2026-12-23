@@ -61,7 +61,7 @@ export default function App() {
   const [panel, open] = useState(''),
     [query, search] = useState(''),
     [collapsed, fold] = useState(false)
-  function login(t) {
+  function login(t, signup = false) {
     if (!t)
       Object.keys(sessionStorage)
         .filter((k) => k.startsWith('draft:'))
@@ -72,7 +72,7 @@ export default function App() {
     set(null)
     open('')
     err('')
-    go(t ? '/dashboard' : '/')
+    go(t ? (signup ? '/profile' : '/dashboard') : '/', { replace: true })
   }
   useEffect(() => {
     document.documentElement.dataset.theme = localStorage.theme = dark ? 'dark' : 'light'
@@ -101,7 +101,7 @@ export default function App() {
     open('')
     search('')
     window.scrollTo(0, 0)
-  }, [pathname])
+  }, [pathname, locationSearch])
   useEffect(() => {
     function keys(e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -190,7 +190,6 @@ export default function App() {
     </React.Fragment>
   ))
   const brand = data.profile.businessName || 'Set up your business'
-  const onboarding = !data.profile.businessName && key !== 'profile'
   return (
     <Context.Provider value={{ data, write, tell, login, go, id, section: key, refresh }}>
       <div className={'shell ' + (collapsed ? 'collapsed' : '')}>
@@ -238,32 +237,34 @@ export default function App() {
           </div>
           <main key={pathname + locationSearch}>
             <Suspense fallback={<div className="skeleton">Loading…</div>}>
-              {onboarding ? (
-                <Navigate replace to="/profile" />
-              ) : (
-                <Routes>
-                  {nav.map(([k]) => (
-                    <Route
-                      key={k}
-                      path={'/' + k + '/:id?'}
-                      element={
-                        ['invoices', 'quotations', 'credits', 'payments'].includes(k) ? (
-                          id === 'create' || id === 'edit' ? (
-                            <Studio />
-                          ) : (
-                            <Sales />
-                          )
-                        ) : ['dashboard', 'reports', 'ledger'].includes(k) ? (
-                          <Reports />
-                        ) : (
-                          <Records />
-                        )
-                      }
-                    />
-                  ))}
-                  <Route path="*" element={<Navigate replace to="/dashboard" />} />
-                </Routes>
+              {key === 'dashboard' && !data.profile.businessName && (
+                <div className="setup-note">
+                  <span>Add a business name before saving your first document.</span>
+                  <Link to="/profile">Set up business</Link>
+                </div>
               )}
+              <Routes>
+                {nav.map(([k]) => (
+                  <Route
+                    key={k}
+                    path={'/' + k + '/:id?'}
+                    element={
+                      ['invoices', 'quotations', 'credits', 'payments'].includes(k) ? (
+                        id === 'create' || id === 'edit' ? (
+                          <Studio />
+                        ) : (
+                          <Sales />
+                        )
+                      ) : ['dashboard', 'reports', 'ledger'].includes(k) ? (
+                        <Reports />
+                      ) : (
+                        <Records />
+                      )
+                    }
+                  />
+                ))}
+                <Route path="*" element={<Navigate replace to="/dashboard" />} />
+              </Routes>
             </Suspense>
           </main>
         </div>
@@ -275,7 +276,9 @@ export default function App() {
               <div className="stack">
                 <h3>{brand}</h3>
                 {data.user.email}
-                <Link to="/profile">Business profile</Link>
+                <Link to="/profile" onClick={() => open('')}>
+                  Business profile
+                </Link>
                 <button onClick={() => login(null)}>
                   <LogOut /> Sign out
                 </button>
@@ -284,7 +287,7 @@ export default function App() {
               <div className="stack">
                 <button onClick={refresh}>Refresh records</button>
                 {alerts.map((d) => (
-                  <Link key={d.id} to={'/invoices/' + d.id}>
+                  <Link key={d.id} to={'/invoices/' + d.id} onClick={() => open('')}>
                     {d.id} ·{' '}
                     {d.payments.some((p) => p.status === 'Pending')
                       ? 'Review payment'
@@ -294,7 +297,7 @@ export default function App() {
                   </Link>
                 ))}
                 {due.map((r) => (
-                  <Link key={r.id} to="/recurring">
+                  <Link key={r.id} to="/recurring" onClick={() => open('')}>
                     Prepare recurring draft · {r.source}
                   </Link>
                 ))}
@@ -310,7 +313,10 @@ export default function App() {
                     value={query}
                     onChange={(e) => search(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && results.length) go(results[0][1])
+                      if (e.key === 'Enter' && results.length) {
+                        open('')
+                        go(results[0][1])
+                      }
                     }}
                   />
                 )}

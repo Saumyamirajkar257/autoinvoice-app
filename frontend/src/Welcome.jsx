@@ -18,6 +18,7 @@ export default function Welcome({ login, toggle, error }) {
         provider
           ? await google()
           : (await api('/auth/' + (signup ? 'signup' : 'login'), form)).token,
+        signup && !provider,
       )
     } catch (e) {
       err(e.message)
