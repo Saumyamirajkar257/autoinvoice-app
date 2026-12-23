@@ -16,8 +16,10 @@ flowchart LR
   JSON -. optional mirror .-> FS[(Firestore)]
   API --> PDF[jsPDF and embedded fonts]
   PDF --> Preview[PDF.js proof or download]
-  PDF --> Mail[Mock or Nodemailer SMTP]
-  API --> Gate[Disabled gateway adapter]
+  API --> Outbox[Durable workspace jobs]
+  Outbox --> Worker[In-process scheduler]
+  Worker --> PDF
+  PDF --> Mail[Nodemailer SMTP]
 ```
 
 The Vite app uses React Router. Authenticated screens load on demand. The browser asks the API for a workspace snapshot, replaces its copy after writes and refreshes on request. There is no offline financial fallback. Search uses the current account snapshot. A network failure leaves a visible error. Unsaved Studio edits can recover from session storage in the same tab. Signed-out users cannot enter through the old localStorage profile. Explicit logout clears recovery copies.
@@ -72,7 +74,7 @@ sequenceDiagram
   S-->>B: Scoped workspace
 ```
 
-Admin access requires a verified claim. An email string alone is insufficient. Local registrations never receive admin privileges. The old destructive account reset route is absent. Helmet, an exact origin list, body limits, schema validation, prototype-key rejection and API, email and login rate limits run server-side. HTML is rendered through React text escaping. Email content is plain text. PNG uploads are bounded and decoded on the server. JSON APIs send no-store. User-visible failures avoid server stack traces.
+Admin access requires a verified claim. An email string alone is insufficient. Local registrations never receive admin privileges. The old destructive account reset route is absent. Helmet, an exact origin list, body limits, schema validation, prototype-key rejection and API, email and login rate limits run server-side. HTML is rendered through React text escaping. Email includes plain text and escaped HTML. PNG uploads are bounded and decoded on the server. JSON APIs send no-store. User-visible failures avoid server stack traces.
 
 Shared links are 32 random bytes encoded as hex. A replacement invalidates the old URL. Links expire after 30 days. Anyone holding a link can see its document, including the billing contact and payment information. Approval means the link holder clicked approve, not a verified legal signature. Keep tokens out of logs and analytics. Revocation cannot retract a downloaded file. The server removes histories, delivery jobs, catalogue IDs, client IDs and payment references from portal responses.
 
@@ -111,7 +113,7 @@ stateDiagram-v2
   Sent --> Cancelled: No payments
 ```
 
-Overdue is derived from a positive balance and a due date before today in India. It never destroys the underlying collection status. Draft writes carry a revision number and retain ten previous snapshots. Manual custom numbers are reserved per account. Issued content is locked. Full credits are separate documents. A customer approves a valid quotation by private link. The owner converts it once inside a locked write. The resulting draft still needs review. Recurring schedules advance only on an explicit due-date action and generate drafts.
+Overdue is derived from a positive balance and a due date before today in India. It never destroys the underlying collection status. Draft writes carry a revision number and retain ten previous snapshots. Manual custom numbers are reserved per account. Issued content is locked. Credit notes are separate documents. For partial returns enter tax-inclusive amounts by original line. Cumulative line tax allocation and the cumulative intrastate split preserve each minor unit across repeated adjustments. A nonzero final round-off requires a full credit. Resolve any pending references first. A customer approves or declines a valid quotation by private link. The owner converts it once inside a locked write. The resulting draft still needs review. Schedules default to manual drafts. Opt-in automatic schedules issue locked invoices through the worker.
 
 ```mermaid
 flowchart LR
@@ -144,11 +146,16 @@ All paths below have prefix /api except the health check. Requests and responses
 | POST /preview | Render validated draft without saving |
 | POST /invoices or PUT /invoices/{id} | Create or revise. Use issue true for finalisation, requestKey UUID for create retries, version on edits |
 | GET /invoices/{id}/pdf | Document or receipt with receipt query parameter |
-| POST /invoices/{id}/{action} | share, revoke, cancel, convert, credit with reason, reminder with date |
+| POST /invoices/{id}/{action} | share, revoke, cancel, convert, credit with reason and optional lines, reminder with date |
 | POST /invoices/{id}/{paymentAction} | record-payment or refund with method, amount, reference and date. verify or reject with payment id |
 | POST /invoices/{id}/send | Document, Receipt or Reminder kind, message, request key UUID and optional receipt ID |
 | GET /public/invoices/{token} and /pdf suffix | Redacted customer view and downloads |
-| POST /public/invoices/{token}/approve or /confirm-payment | Quotation approval or pending reference |
+| POST /public/invoices/{token}/approve or /decline or /confirm-payment | Quotation decision or pending reference |
+| PUT /mail | Save delivery preferences and timezone |
+| POST /mail/test | Check SMTP connection without sending |
+| POST /mail/{id}/retry | Requeue a failed or reviewed message |
+| POST /clients/{id}/statement | Queue a current PDF account statement |
+| POST /branding/preview | Prepare an unsaved branded sample |
 | GET /admin/overview | Privileged health response |
 
 For complete field constraints and executable request examples see [documents.js](../backend/documents.js) and [core.test.js](../backend/core.test.js).
@@ -157,6 +164,4 @@ For complete field constraints and executable request examples see [documents.js
 
 Build the frontend with VITE_API_URL set to the production HTTPS API including /api. With a relative path the host must reverse proxy /api before the SPA fallback. A static build alone cannot run Express. Wrangler serves dist using the SPA fallback. For Pages use dist as the static output. Confirm deep links, security headers, no-store on portal responses and absence of token logging on the actual host. Avoid analytics on private URLs.
 
-Run Express separately behind HTTPS. Include frontend/src/finance.mjs at its existing relative path in the backend deployment. Set HOST for hosted mode, a long fresh random SESSION_SIGNING_KEY, exact FRONTEND_URL and persistent DATA_DIR outside any web root. Check proxy IP handling before relying on rate limits. Use a private service account path and matching frontend Firebase project for Google login. Require server-only access to workspaceSnapshots before enabling FIRESTORE_MIRROR. The server's mock mail transport creates a Nodemailer JSON message only. SMTP mode requires a verified sender and provider secrets. Accepted by SMTP does not mean delivered. Retrying with the same request UUID is blocked. Investigate unknown queued outcomes before a manual retry.
-
-[Gateway boundary](../backend/services/gateway.js) refuses operation without a registered sandbox adapter. [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps) maps to server orders and server verification. [Cashfree](https://www.cashfree.com/devstudio/preview/pg/web/card) instead passes an order payment session into checkout. Razorpay would be the first sandbox candidate because the order and signature flow matches the adapter split. No provider was called. Before offering checkout, implement that adapter, verify signed results and raw webhooks, persist unique event IDs, reconcile captured amount and currency with open orders and test duplicate and delayed events. Never treat a browser success callback as settlement.
+Run Express separately behind HTTPS. Include frontend/src/finance.mjs at its existing relative path in the backend deployment. Set HOST for hosted mode, a long fresh random SESSION_SIGNING_KEY, exact FRONTEND_URL and persistent DATA_DIR outside any web root. Check proxy IP handling before relying on rate limits. Use a private service account path and matching frontend Firebase project for Google login. Require server-only access to workspaceSnapshots before enabling FIRESTORE_MIRROR. Use [the SMTP and scheduler runbook](AUTOMATION.md) to configure email, verify the sender connection and review the outbox. Payments are recorded and verified manually.
