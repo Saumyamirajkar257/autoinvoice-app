@@ -1,10 +1,11 @@
 const fs = require('fs');
 const path = require('path');
-const admin = require('firebase-admin');
+const admin = require('firebase-admin/app');
 const jwt = require('jsonwebtoken');
 
 // Secret for local JWT tokens
-const JWT_SECRET = process.env.JWT_SECRET || 'autoinvoice_secure_jwt_secret_key_prod_2026';
+const JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(48).toString('hex')
+if(JWT_SECRET.length<32)throw new Error('Set a longer JWT_SECRET')
 
 // Initialize Firebase Admin SDK safely
 let app = null;
@@ -17,14 +18,14 @@ if (!apps.length) {
     try {
       const serviceAccount = require(path.resolve(serviceAccountPath));
       app = admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+        credential: admin.cert(serviceAccount),
         projectId: serviceAccount.project_id
       });
       const { getFirestore } = require('firebase-admin/firestore');
       firestore = getFirestore(app);
       console.log('🔥 Firebase Admin & Firestore initialized successfully');
     } catch (e) {
-      console.warn('Firebase service account initialization failed:', e.message);
+      console.warn('Firebase service account initialization failed.');
     }
   }
 } else {
@@ -39,8 +40,7 @@ if (!apps.length) {
  * Mint a secure JWT token for authenticated user sessions.
  */
 function generateToken(user) {
-  const adminEmail = (process.env.ADMIN_EMAIL || 'saumyamir25@gmail.com').toLowerCase().trim();
-  const isAdmin = (user.email && user.email.toLowerCase().trim() === adminEmail) || Boolean(user.admin);
+  const isAdmin = false
   
   return jwt.sign(
     {
@@ -50,7 +50,7 @@ function generateToken(user) {
       admin: isAdmin
     },
     JWT_SECRET,
-    { expiresIn: '7d' }
+    { expiresIn: '8h', algorithm:'HS256',issuer:'autoinvoice' }
   );
 }
 
@@ -77,11 +77,11 @@ async function requireAuth(req, res, next) {
   }
 
   // 1. Try Firebase Admin ID token verification first if Firebase is configured
-  if (app && admin && admin.auth) {
+  if (app) {
     try {
-      const decodedToken = await admin.auth().verifyIdToken(token);
+      const decodedToken = await require('firebase-admin/auth').getAuth(app).verifyIdToken(token,true);
       req.user = {
-        uid: decodedToken.uid,
+        uid: 'firebase:'+decodedToken.uid,
         email: decodedToken.email,
         name: decodedToken.name || decodedToken.email?.split('@')[0] || 'User',
         admin: Boolean(decodedToken.admin)
@@ -94,7 +94,7 @@ async function requireAuth(req, res, next) {
 
   // 2. Try JWT verification
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET,{algorithms:['HS256'],issuer:'autoinvoice'});
     req.user = {
       uid: decoded.uid,
       email: decoded.email,
@@ -128,11 +128,11 @@ async function optionalAuth(req, res, next) {
     const token = authHeader.split('Bearer ')[1].trim();
     
     // Try Firebase if configured
-    if (app && admin && admin.auth) {
+    if (app) {
       try {
-        const decodedToken = await admin.auth().verifyIdToken(token);
+        const decodedToken = await require('firebase-admin/auth').getAuth(app).verifyIdToken(token,true);
         req.user = {
-          uid: decodedToken.uid,
+          uid: 'firebase:'+decodedToken.uid,
           email: decodedToken.email,
           name: decodedToken.name || decodedToken.email?.split('@')[0] || 'User',
           admin: Boolean(decodedToken.admin)
@@ -143,7 +143,7 @@ async function optionalAuth(req, res, next) {
 
     // Try JWT
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = jwt.verify(token, JWT_SECRET,{algorithms:['HS256'],issuer:'autoinvoice'});
       req.user = {
         uid: decoded.uid,
         email: decoded.email,
@@ -172,11 +172,7 @@ function requireAdmin(req, res, next) {
     });
   }
 
-  const configuredAdminEmail = (process.env.ADMIN_EMAIL || 'saumyamir25@gmail.com').toLowerCase().trim();
-  const userEmail = (req.user.email || '').toLowerCase().trim();
-  const isAdmin = req.user.admin === true || (userEmail && userEmail === configuredAdminEmail);
-
-  if (!isAdmin) {
+  if (!req.user.admin) {
     return res.status(403).json({ 
       error: 'Access denied',
       message: 'Administrative privileges are required for this action.'

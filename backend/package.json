@@ -10,6 +10,7 @@
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
+    "dejavu-fonts-ttf": "^2.37.3",
     "dotenv": "^16.4.5",
     "express": "^4.18.2",
     "express-rate-limit": "^8.7.1",
@@ -17,7 +18,10 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "jspdf": "^4.2.1",
-    "nodemailer": "^10.0.13"
+    "nodemailer": "^10.0.13",
+    "proper-lockfile": "^4.1.2",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
   },
   "overrides": {
     "uuid": "^11.1.1"

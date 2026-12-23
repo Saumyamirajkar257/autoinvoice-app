@@ -40,9 +40,7 @@ app.use(helmet({
 
 // Security: Strict CORS Configuration with Whitelisting
 const rawOrigins = [
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'https://autoinvoice-frontend.saumyamir25.workers.dev',
+  ...(process.env.HOST ? [] : ['http://localhost:3000','http://localhost:5173']),
   process.env.FRONTEND_URL
 ].filter(Boolean).map(url => url.replace(/\/$/, '').toLowerCase());
 
@@ -55,7 +53,7 @@ app.use(cors({
     if (!origin) return callback(null, true);
     
     const normalized = origin.replace(/\/$/, '').toLowerCase();
-    if (allowedOrigins.includes(normalized) || allowedOrigins.includes('*')) {
+    if (allowedOrigins.includes(normalized)) {
       return callback(null, true);
     }
     
@@ -90,8 +88,8 @@ app.use('/api', routes);
 app.get('/', (req, res) => {
   res.json({
     status: 'online',
-    message: 'AutoInvoice Backend API is secure and operational',
-    version: '2.0.0',
+    message: 'AutoInvoice API',
+    version: '3.0.0',
     environment: process.env.NODE_ENV === 'development' ? 'development' : 'production'
   });
 });
@@ -103,7 +101,9 @@ app.use((req, res) => {
 
 // Global Error Handler - Zero Information Leakage in Production
 app.use((err, req, res, next) => {
-  console.error('Handled application error:', err.message);
+  if(err.safe)return res.status(err.status).json({error:err.message})
+  if(err.name==='ZodError')return res.status(422).json({error:err.issues[0].path.join('.')+' '+err.issues[0].message})
+  console.error('Request failed',err.status||500);
   
   if (err.message && err.message.includes('CORS')) {
     return res.status(403).json({ 
@@ -114,12 +114,13 @@ app.use((err, req, res, next) => {
 
   res.status(err.status || 500).json({ 
     error: 'Internal server error',
-    message: process.env.NODE_ENV === 'development' ? err.message : 'An error occurred while processing your request.'
+    message: 'An error occurred while processing your request.'
   });
 });
 
 // Start Server
-app.listen(PORT, () => {
+module.exports=app
+if(require.main===module)app.listen(PORT,process.env.HOST||'127.0.0.1', () => {
   console.log(`=============================================`);
   console.log(`🛡️  AutoInvoice Backend Hardened on port ${PORT}`);
   console.log(`📍 API Base URL: http://localhost:${PORT}/api`);
