@@ -47,3 +47,6 @@ Thumbs.db
 *.log
 *.tmp
 .cache/
+tmp/
+# Baseline contains previous account details
+docs/before.png

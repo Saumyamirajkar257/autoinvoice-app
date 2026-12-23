@@ -1,580 +1,83 @@
-import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import {
-  Routes,
-  Route,
-  Navigate,
-  NavLink,
-  useNavigate
-} from 'react-router-dom';
-import {
-  FileText,
-  Home,
-  Users,
-  Files,
-  User,
-  Settings as SettingsIcon,
-  Plus,
-  Bell,
-  LogOut,
-  Menu,
-  X,
-  Sun,
-  Moon,
-  Wallet,
-  Receipt
-} from 'lucide-react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { auth } from './firebase';
-import { api } from './api';
-import ErrorBoundary from './components/ErrorBoundary';
-
-// Lazy load route components for code splitting
-const Auth = lazy(() => import('./components/Auth'));
-const Dashboard = lazy(() => import('./components/Dashboard'));
-const Clients = lazy(() => import('./components/Clients'));
-const Invoices = lazy(() => import('./components/Invoices'));
-const CreateInvoice = lazy(() => import('./components/CreateInvoice'));
-const Payments = lazy(() => import('./components/Payments'));
-const Expenses = lazy(() => import('./components/Expenses'));
-const Profile = lazy(() => import('./components/Profile'));
-const Settings = lazy(() => import('./components/Settings'));
-const PublicPay = lazy(() => import('./components/PublicPay'));
-
-// Lightweight loading fallback
-const PageLoader = () => (
-  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '300px', color: 'var(--text-muted)', fontSize: '14px' }}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-      <div className="spinner-dot" /> Loading...
-    </div>
-  </div>
-);
-
-export default function App() {
-  const navigate = useNavigate();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  // Dark mode theme state
-  const [theme, setTheme] = useState(() => {
-    try {
-      const saved = localStorage.getItem('autoinvoice_theme');
-      if (saved) return saved;
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
-
-  // Apply theme class and data attribute to document root
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-    localStorage.setItem('autoinvoice_theme', theme);
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
-  };
-
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const isLoggedOut = localStorage.getItem('autoinvoice_logged_out') === 'true';
-      if (isLoggedOut) return null;
-      const s = localStorage.getItem('autoinvoice_session_user');
-      if (s) return JSON.parse(s);
-      const defaultUser = {
-        fullName: 'Saumya Mirajkar',
-        email: 'saumyamir25@gmail.com'
-      };
-      localStorage.setItem('autoinvoice_session_user', JSON.stringify(defaultUser));
-      return defaultUser;
-    } catch {
-      return { fullName: 'Saumya Mirajkar', email: 'saumyamir25@gmail.com' };
-    }
-  });
-
-  const [stats, setStats] = useState(null);
-  const [clients, setClients] = useState([]);
-  const [invoices, setInvoices] = useState([]);
-  const [expenses, setExpenses] = useState([]);
-  const [userProfile, setUserProfile] = useState({});
-  const [toasts, setToasts] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  // Prevent body scrolling when mobile menu is open
-  useEffect(() => {
-    if (mobileMenuOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [mobileMenuOpen]);
-
-  // Subscribe to Firebase Auth state
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      const isLoggedOut = localStorage.getItem('autoinvoice_logged_out') === 'true';
-      if (fbUser && !isLoggedOut) {
-        const userObj = {
-          fullName: fbUser.displayName || fbUser.email?.split('@')[0] || 'User',
-          email: fbUser.email,
-          photoURL: fbUser.photoURL || ''
-        };
-        setCurrentUser(userObj);
-        localStorage.setItem('autoinvoice_session_user', JSON.stringify(userObj));
-      } else if (!currentUser) {
-        setCurrentUser(null);
-      }
-    });
-    return () => unsubscribe();
-  }, []);
-
-  // Stable toast notification helper
-  const showToast = useCallback((message, type = 'info') => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
-  }, []);
-
-  // Fetch all data from cloud Firestore / backend
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [dashStats, clientsData, invoicesData, profileData, expensesData] = await Promise.all([
-        api.getDashboard().catch(() => null),
-        api.getClients().catch(() => []),
-        api.getInvoices().catch(() => []),
-        api.getProfile().catch(() => ({})),
-        api.getExpenses().catch(() => [])
-      ]);
-
-      if (dashStats) setStats(dashStats);
-      if (clientsData) setClients(clientsData);
-      if (invoicesData) setInvoices(invoicesData);
-      if (expensesData) setExpenses(expensesData);
-      if (profileData) {
-        setUserProfile(profileData);
-        if (profileData.fullName) {
-          setCurrentUser((prev) => {
-            if (!prev) return prev;
-            if (prev.fullName === profileData.fullName) return prev;
-            return { ...prev, fullName: profileData.fullName };
-          });
-        }
-      }
-    } catch (err) {
-      console.error('Error loading data:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const userEmail = currentUser?.email;
-  useEffect(() => {
-    if (userEmail) {
-      loadData();
-    }
-  }, [userEmail, loadData]);
-
-  const handleLoginSuccess = useCallback((user) => {
-    localStorage.removeItem('autoinvoice_logged_out');
-    localStorage.setItem('autoinvoice_session_user', JSON.stringify(user));
-    setCurrentUser(user);
-    navigate('/dashboard');
-    showToast(`Welcome back, ${user.fullName || 'User'}!`, 'success');
-  }, [navigate, showToast]);
-
-  const handleLogout = useCallback(async () => {
-    try {
-      await signOut(auth);
-    } catch (e) {
-      console.warn('Signout note:', e.message);
-    }
-    localStorage.setItem('autoinvoice_logged_out', 'true');
-    localStorage.removeItem('autoinvoice_session_user');
-    localStorage.removeItem('autoinvoice_user');
-    setCurrentUser(null);
-    setUserProfile({});
-    showToast('Logged out successfully', 'info');
-  }, [showToast]);
-
-  const handleGlobalCurrencyChange = useCallback(async (e) => {
-    const newCurrency = e.target.value;
-    const updatedProfile = { ...userProfile, currency: newCurrency };
-    setUserProfile(updatedProfile);
-    try {
-      await api.updateProfile({ currency: newCurrency });
-      showToast(`Active Currency set to ${newCurrency}`, 'success');
-      loadData();
-    } catch (err) {
-      console.error('Failed to update currency:', err);
-    }
-  }, [userProfile, showToast, loadData]);
-
-  // If current URL is a public payment route (/pay or /pay/:invId), show PublicPay page directly
-  const pathname = window.location.pathname;
-  const hash = window.location.hash;
-  const isPayRoute = pathname === '/pay' || pathname.startsWith('/pay/') || hash.startsWith('#/pay') || hash.startsWith('#pay');
-
-  if (isPayRoute) {
-    return (
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route path="/pay/:invId" element={<PublicPay />} />
-          <Route path="/pay" element={<PublicPay />} />
-          <Route path="*" element={<PublicPay />} />
-        </Routes>
-      </Suspense>
-    );
-  }
-
-  // If user is not logged in, show Auth component
-  if (!currentUser) {
-    return (
-      <>
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
-            <Route path="/pay/:invId" element={<PublicPay />} />
-            <Route path="/pay" element={<PublicPay />} />
-            <Route path="*" element={<Auth onLoginSuccess={handleLoginSuccess} />} />
-          </Routes>
-        </Suspense>
-        <div className="toast-container" role="status" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.type}`}>
-              {t.message}
-            </div>
-          ))}
-        </div>
-      </>
-    );
-  }
-
-  const getInitials = (name) => {
-    if (!name) return 'U';
-    const parts = name.trim().split(' ');
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return name.slice(0, 2).toUpperCase();
-  };
-
-  const closeMobileMenu = () => setMobileMenuOpen(false);
-
-  return (
-    <div className="app-layout">
-      {/* Mobile Backdrop Overlay */}
-      <div
-        className={`sidebar-overlay ${mobileMenuOpen ? 'open' : ''}`}
-        onClick={closeMobileMenu}
-        aria-hidden="true"
-      />
-
-      {/* Sidebar */}
-      <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`} role="navigation" aria-label="Main navigation">
-        <div className="brand">
-          <div className="brand-icon">
-            <FileText size={18} />
-          </div>
-          <strong>AutoInvoice</strong>
-          <button
-            className="sidebar-close-mobile-btn"
-            onClick={closeMobileMenu}
-            aria-label="Close navigation"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <button
-          className="sidebar-create-btn"
-          onClick={() => {
-            closeMobileMenu();
-            navigate('/invoices/create');
-          }}
-        >
-          <Plus size={16} />
-          Create Invoice
-        </button>
-
-        <nav className="sidebar-nav">
-          <NavLink
-            to="/dashboard"
-            onClick={closeMobileMenu}
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Home size={18} />
-            Dashboard
-          </NavLink>
-
-          <NavLink
-            to="/clients"
-            onClick={closeMobileMenu}
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Users size={18} />
-            Clients
-          </NavLink>
-
-          <NavLink
-            to="/invoices"
-            end
-            onClick={closeMobileMenu}
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Files size={18} />
-            Invoices
-          </NavLink>
-
-          <NavLink
-            to="/payments"
-            onClick={closeMobileMenu}
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Receipt size={18} />
-            Payments Ledger
-          </NavLink>
-
-          <NavLink
-            to="/expenses"
-            onClick={closeMobileMenu}
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Wallet size={18} />
-            Expenses
-          </NavLink>
-
-          <NavLink
-            to="/profile"
-            onClick={closeMobileMenu}
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <User size={18} />
-            Profile
-          </NavLink>
-
-          <NavLink
-            to="/settings"
-            onClick={closeMobileMenu}
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <SettingsIcon size={18} />
-            Settings
-          </NavLink>
-        </nav>
-
-        <div className="sidebar-footer">
-          <button
-            className="nav-item"
-            style={{ color: '#ef4444' }}
-            onClick={() => {
-              closeMobileMenu();
-              handleLogout();
-            }}
-            title="Sign Out"
-          >
-            <LogOut size={18} />
-            Log Out
-          </button>
-          <div className="sidebar-version">AutoInvoice Pro • Cloud Synced</div>
-        </div>
-      </aside>
-
-      {/* Main Area */}
-      <div className="main-wrapper">
-        {/* Top Header */}
-        <header className="topbar">
-          <button
-            className="mobile-menu-btn"
-            aria-label="Toggle Navigation Menu"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          >
-            {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginRight: 'auto' }}>
-            <label htmlFor="topbar-currency" className="topbar-currency-label" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Currency:
-            </label>
-            <select
-              id="topbar-currency"
-              className="form-select topbar-currency-select"
-              style={{ width: 'auto', padding: '4px 10px', fontSize: '13px', height: '34px', borderRadius: '6px', fontWeight: 500 }}
-              value={userProfile?.currency || 'INR - Indian Rupee'}
-              onChange={handleGlobalCurrencyChange}
-            >
-              <option value="INR - Indian Rupee">INR - Indian Rupee (₹) [Default]</option>
-              <option value="USD - US Dollar">USD - US Dollar ($)</option>
-              <option value="EUR - Euro">EUR - Euro (€)</option>
-              <option value="GBP - British Pound">GBP - British Pound (£)</option>
-              <option value="CAD - Canadian Dollar">CAD - Canadian Dollar (CA$)</option>
-              <option value="AUD - Australian Dollar">AUD - Australian Dollar (A$)</option>
-            </select>
-          </div>
-
-          {/* Dark Mode Toggle Button */}
-          <button
-            className="topbar-icon-btn theme-toggle-btn"
-            title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
-            aria-label="Toggle Dark Mode"
-            onClick={toggleTheme}
-          >
-            {theme === 'dark' ? <Sun size={18} color="#f59e0b" /> : <Moon size={18} color="#64748b" />}
-          </button>
-
-          <button
-            className="topbar-icon-btn"
-            title="Notifications"
-            aria-label="Notifications"
-            onClick={() => showToast('No new notifications', 'info')}
-          >
-            <Bell size={18} />
-          </button>
-
-          <div
-            className="user-pill"
-            onClick={() => navigate('/profile')}
-            title="View Profile"
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => e.key === 'Enter' && navigate('/profile')}
-          >
-            <div className="avatar">
-              {currentUser?.photoURL ? (
-                <img
-                  src={currentUser.photoURL}
-                  alt=""
-                  width={34}
-                  height={34}
-                  style={{ borderRadius: '50%', objectFit: 'cover' }}
-                  loading="lazy"
-                />
-              ) : (
-                getInitials(userProfile?.fullName || currentUser?.fullName)
-              )}
-            </div>
-            <span className="user-name">
-              {userProfile?.fullName || currentUser?.fullName || currentUser?.email || 'User'}
-            </span>
-          </div>
-        </header>
-
-        {/* Dynamic Page Routes */}
-        <main>
-          <ErrorBoundary>
-            <Suspense fallback={<PageLoader />}>
-              <Routes>
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route
-                  path="/dashboard"
-                  element={
-                    <Dashboard
-                      stats={stats}
-                      userProfile={userProfile}
-                      invoices={invoices}
-                      expenses={expenses}
-                    />
-                  }
-                />
-                <Route
-                  path="/clients"
-                  element={
-                    <Clients
-                      clients={clients}
-                      onRefresh={loadData}
-                      showToast={showToast}
-                    />
-                  }
-                />
-                <Route
-                  path="/invoices"
-                  element={
-                    <Invoices
-                      invoices={invoices}
-                      clients={clients}
-                      userProfile={userProfile}
-                      onRefresh={loadData}
-                      showToast={showToast}
-                    />
-                  }
-                />
-                <Route
-                  path="/invoices/create"
-                  element={
-                    <CreateInvoice
-                      clients={clients}
-                      userProfile={userProfile}
-                      onRefresh={loadData}
-                      showToast={showToast}
-                    />
-                  }
-                />
-                <Route
-                  path="/payments"
-                  element={
-                    <Payments
-                      userProfile={userProfile}
-                      showToast={showToast}
-                      onRefresh={loadData}
-                    />
-                  }
-                />
-                <Route
-                  path="/expenses"
-                  element={
-                    <Expenses
-                      userProfile={userProfile}
-                      showToast={showToast}
-                      onRefresh={loadData}
-                    />
-                  }
-                />
-                <Route
-                  path="/profile"
-                  element={
-                    <Profile
-                      userProfile={userProfile}
-                      onRefresh={loadData}
-                      showToast={showToast}
-                      currentTheme={theme}
-                      onThemeChange={setTheme}
-                    />
-                  }
-                />
-                <Route
-                  path="/settings"
-                  element={
-                    <Settings
-                      onRefresh={loadData}
-                      onLogout={handleLogout}
-                      showToast={showToast}
-                      userProfile={userProfile}
-                    />
-                  }
-                />
-                <Route path="/pay/:invId" element={<PublicPay />} />
-                <Route path="/pay" element={<PublicPay />} />
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
-              </Routes>
-            </Suspense>
-          </ErrorBoundary>
-        </main>
-      </div>
-
-      {/* Toast Notification Container */}
-      <div className="toast-container" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.type}`}>
-            {t.message}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+import React,{useState,useEffect,lazy,Suspense} from 'react'
+import {Link,NavLink,Routes,Route,Navigate,useLocation,useNavigate} from 'react-router-dom'
+import {PanelLeft,Search,Bell,Sun,Moon,Menu,Plus,LayoutDashboard,Files,BookOpen,Wallet,Users,Boxes,FileMinus,FileCheck,ChartColumn,Building2,Settings,SwatchBook,Receipt,RefreshCw,LogOut} from 'lucide-react'
+import {Context,Modal,Mark} from './ui'
+import {api} from './api'
+import {status} from './finance.mjs'
+import Welcome from './Welcome'
+const Reports=lazy(()=>import('./Reports'))
+const Records=lazy(()=>import('./Records'))
+const Studio=lazy(()=>import('./Studio'))
+const Sales=lazy(()=>import('./Sales'))
+const Portal=lazy(()=>import('./Portal'))
+const nav=[
+ ['dashboard','Dashboard',LayoutDashboard,'Overview'],
+ ['invoices','Invoices',Files,'Sales'],['quotations','Quotations',FileCheck],['credits','Credit notes',FileMinus],['clients','Clients',Users],['products','Products & services',Boxes],
+ ['payments','Payments',Wallet,'Finance'],['expenses','Expenses',Receipt],['ledger','Ledger',BookOpen],['reports','Reports',ChartColumn],
+ ['profile','Business profile',Building2,'Workspace'],['templates','Invoice templates',SwatchBook],['recurring','Recurring',RefreshCw],['settings','Settings',Settings]]
+export default function App(){
+ const {pathname}=useLocation(),go=useNavigate()
+ const [key,id]=pathname.slice(1).split('/')
+ const [dark,theme]=useState(localStorage.theme==='dark')
+ const [token,setToken]=useState(sessionStorage.getItem('invoice.session'))
+ const [data,set]=useState(),[error,err]=useState(''),[notice,tell]=useState('')
+ const [panel,open]=useState(''),[query,search]=useState(''),[collapsed,fold]=useState(false)
+ function login(t){
+   if(t)sessionStorage.setItem('invoice.session',t)
+   else sessionStorage.removeItem('invoice.session')
+   setToken(t);set(null);open('');err('');go(t?'/dashboard':'/')
+ }
+ useEffect(()=>{document.documentElement.dataset.theme=localStorage.theme=dark?'dark':'light'},[dark])
+ useEffect(()=>{
+   if(!token||key==='pay')return
+   const abort=new AbortController()
+   const expired=()=>{login(null);err('Session expired. Sign in again.')}
+   addEventListener('expired',expired)
+   api('/workspace',null,'GET',abort.signal).then(set).catch(e=>{if(!abort.signal.aborted)err(e.message)})
+   return ()=>{abort.abort();removeEventListener('expired',expired)}
+ },[token,key==='pay'])
+ useEffect(()=>{open('');search('');window.scrollTo(0,0)},[pathname])
+ useEffect(()=>{
+   function keys(e){
+     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();open('Search')}
+     if(e.key==='Escape')open('')
+   }
+   addEventListener('keydown',keys);return ()=>removeEventListener('keydown',keys)
+ },[])
+ useEffect(()=>{if(notice){const t=setTimeout(()=>tell(''),4000);return ()=>clearTimeout(t)}},[notice])
+ const toggle=<button aria-label="Toggle theme" onClick={()=>theme(!dark)}>{dark?<Sun/>:<Moon/>}</button>
+ if(key==='pay')return <Suspense fallback="Opening document…"><Portal token={id}/></Suspense>
+ if(!token)return <Welcome {...{login,toggle,error}}/>
+ if(!data)return <main>{error?<><p role="alert">{error}</p><button onClick={()=>location.reload()}>Retry</button><button onClick={()=>login(null)}>Sign out</button></>:<div className="skeleton">Opening workspace…</div>}</main>
+ async function write(url,body,method){
+   const next=await api(url,body,method)
+   set(prev=>prev&&next.version>=prev.version?{...prev,...next}:prev)
+   return next
+ }
+ const refresh=async()=>{try{set(await api('/workspace'));tell('Records refreshed')}catch(e){tell(e.message)}}
+ const alerts=data.invoices.filter(d=>status(d)==='Overdue'||d.payments.some(p=>p.status==='Pending'))
+ const tasks=[['New invoice','/invoices/create'],['New quotation','/quotations/create'],['Add client','/clients/new'],['New expense','/expenses/new'],['Add product','/products/new']]
+ const results=[...tasks,...nav.map(([k,l])=>[l,'/'+k]),...data.invoices.map(d=>[d.id+' · '+d.client,'/invoices/'+d.id]),...['clients','expenses','products'].flatMap(k=>data[k].map(x=>[x.company||x.title||x.description,'/'+k+'/'+x.id]))].filter(([s])=>s.toLowerCase().includes(query.toLowerCase()))
+ const links=nav.map(([k,title,Icon,group])=><React.Fragment key={k}>{group&&<small>{group}</small>}<NavLink title={title} to={'/'+k} onClick={()=>open('')}><Icon/><span>{title}</span></NavLink></React.Fragment>)
+ const brand=data.profile.businessName||'Set up your business'
+ const onboarding=!data.profile.businessName&&key!=='profile'
+ return <Context.Provider value={{data,write,tell,login,go,id,section:key,refresh}}>
+ <div className={'shell '+(collapsed?'collapsed':'')}>
+ <aside><Link to="/dashboard"><Mark/></Link><nav>{links}</nav></aside>
+ <div className="workspace"><div className="top bar">
+ <div className="row"><button className="desktop" aria-label="Collapse navigation" onClick={()=>fold(!collapsed)}><PanelLeft/></button><button className="mobile" aria-label="Open menu" onClick={()=>open('Menu')}><Menu/></button>
+ <span className="crumb">{nav.find(x=>x[0]===key)?.[1]||'Overview'} {id&&' / '+(id==='create'?'Studio':id.slice(0,14))}</span></div>
+ <div className="row"><button aria-label="Search" onClick={()=>open('Search')}><Search/><span className="desktop">Search  ⌘ K</span></button><button aria-label="Quick create" onClick={()=>open('Create')}><Plus/></button><button aria-label="Notifications" onClick={()=>open('Notifications')}><Bell/>{alerts.length||''}</button>{toggle}<button className="avatar" aria-label="Account" onClick={()=>open('Account')}>{brand[0]}</button></div></div>
+ <main key={pathname}><Suspense fallback={<div className="skeleton">Loading…</div>}>
+ {onboarding?<Navigate replace to="/profile"/>:<Routes>
+ {nav.map(([k])=><Route key={k} path={'/'+k+'/:id?'} element={['invoices','quotations','credits','payments'].includes(k)?id==='create'||id==='edit'?<Studio/>:<Sales/>:['dashboard','reports','ledger'].includes(k)?<Reports/>:<Records/>}/>)}
+ <Route path="*" element={<Navigate replace to="/dashboard"/>}/></Routes>}
+ </Suspense></main></div>
+ {panel&&<Modal title={panel} close={()=>open('')}>
+ {panel==='Menu'?<nav>{links}</nav>:panel==='Account'?<div className="stack"><h3>{brand}</h3>{data.user.email}<Link to="/profile">Business profile</Link><button onClick={()=>login(null)}><LogOut/> Sign out</button></div>:panel==='Notifications'?<div className="stack"><button onClick={refresh}>Refresh records</button>{alerts.map(d=><Link key={d.id} to={'/invoices/'+d.id}>{d.id} · {d.payments.some(p=>p.status==='Pending')?'Review payment':'Overdue'}</Link>)}{!alerts.length&&'No payments need attention.'}</div>:<>
+ {panel==='Search'&&<input autoFocus aria-label="Find records" placeholder="Search records and actions" value={query} onChange={e=>search(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&results.length)go(results[0][1])}}/>}
+ <nav>{(panel==='Search'?results.slice(0,40):tasks).map(([s,u])=><Link key={u} to={u} onClick={()=>open('')}>{s}</Link>)}{!results.length&&'No matches'}</nav></>}
+ </Modal>}
+ {notice&&<div role="status" className="toast">{notice}</div>}
+ </div></Context.Provider>
 }

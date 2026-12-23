@@ -3,12 +3,12 @@ import react from '@vitejs/plugin-react';
 import { cloudflare } from "@cloudflare/vite-plugin";
 
 export default defineConfig({
-  plugins: [react(), cloudflare()],
+  plugins: [react(), ...(process.env.CLOUDFLARE_BUILD ? [cloudflare()] : [])],
   server: {
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        target: process.env.DEV_API || 'http://127.0.0.1:5000',
         changeOrigin: true
       }
     }
@@ -20,7 +20,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          'vendor-firebase': ['firebase/app', 'firebase/auth'],
           'vendor-pdf': ['jspdf']
         }
       }

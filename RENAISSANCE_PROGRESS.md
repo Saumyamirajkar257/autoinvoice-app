@@ -12,3 +12,7 @@ No real email, payment or cloud writes in tests. Credentials, merchant approval 
 ## Establish account-scoped billing transactions and exact GST calculations
 
 Baseline 41 utility, PDF extraction and 20 browser checks passed. New Node tests 2/2. v3 locked atomic JSON snapshot with UID-scoped writes. Unowned legacy rows quarantined, old files unchanged. Full unpaid credits only. Next: replace PDF service and clients of the old API. Mock delivery default. Do not run this intermediate commit as a release.
+
+## Connect editorial workspace, document studio, PDF renderer and customer portal
+
+Production build and real signup-to-receipt browser run passed. 16 signed-in views x 6 widths x 2 themes with no page overflow. PDF matrix 24 files / 114 A4 pages. Reviewed contact sheets. Next: improve phone tables, empty Studio and validation, integration boundaries, restore and docs. Before image stays local because it includes the old preset account.
