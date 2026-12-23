@@ -30,14 +30,29 @@ for (const template of templates)
         ...fields,
         ...calculate(fields),
         business: {
-          businessName: 'Fieldwork Press',
-          address: 'Pune, Maharashtra',
+          businessName:
+            n === 10
+              ? 'Fieldwork Press and the Independent Lettering, Publishing and Decorative Paper Collective of Western Maharashtra Private Limited'
+              : 'Fieldwork Press',
+          address:
+            n === 10
+              ? 'Studio 407, Fourth floor, Building Two, '.repeat(9) + 'Pune, Maharashtra'
+              : 'Pune, Maharashtra',
           font: 'Default',
           color: '#204c3b',
           upi: 'test@example',
         },
         kind: 'Invoice',
-        client: 'Clay Studio',
+        client:
+          n === 10
+            ? 'Clay Studio – Design Research and Conservation of Handmade Paper, Archive Editions and Public Collections'
+            : 'Clay Studio',
+        address:
+          n === 10
+            ? 'Unit 101, Botanical Conservatory and Historical Archives, '.repeat(6) +
+              'Mumbai, Maharashtra'
+            : '',
+        instructions: n === 10 ? 'Please include the invoice number with your transfer.' : '',
         status: 'Issued',
         id: 'INV-26-0001',
         created: '2026-11-02',

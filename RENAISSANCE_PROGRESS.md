@@ -32,3 +32,7 @@ Reproduced profile redirect. Fixed skippable onboarding, return-to-draft paths, 
 ## Persist SMTP jobs and recurring issues with tax-aware credits and eight PDF layouts
 
 Captured real multipart messages over loopback SMTP. Tested temporary failure, backoff, competing ticks, interrupted handoffs, reminder suppression and payment acknowledgments. Verified 32 PDF files and 152 A4 pages. External transport remains opt-in.
+
+## Refine billing workspace, live proofs, delivery controls and payment workflows
+
+Added the interactive dashboard, setup rail, saved branding, full-size sample proofs, delivery settings, statements, date filtering, preview dialog, CSV selection and payment and credit shortcuts. Fixed an address regression in customer links. Fourteen backend tests, 192 responsive checks, 41 legacy checks, 106 dev navigation clicks and 32 A4 files passed. Expanded control rerun in progress.

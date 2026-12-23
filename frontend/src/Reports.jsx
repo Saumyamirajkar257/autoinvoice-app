@@ -10,7 +10,7 @@ function groups(rows, key, value) {
   return [...totals].sort((a, b) => b[1] - a[1])
 }
 export function analyse(data, { currency, from, to }) {
-  const inside = (date) => date >= from && date <= to
+  const inside = (date) => (!from || date >= from) && (!to || date <= to)
   const docs = data.invoices.filter((d) => d.currency === currency)
   const all = docs.filter(active)
   const open = all
@@ -46,13 +46,131 @@ export function analyse(data, { currency, from, to }) {
   for (const x of expenses) accumulate(x.date, 2, x.total)
   return { docs, all, open, sales, payments, expenses, gross, collected, spent, ledger, months }
 }
+function Trend({ monthly, fmt, filter }) {
+  const [focus, highlight] = useState('')
+  const [shown, toggle] = useState([true, true, true])
+  const labels = ['Invoiced', 'Collected', 'Expenses']
+  const months = new Map(monthly.map(([key, ...numbers]) => [key, numbers]))
+  const a = filter.from?.slice(0, 7) || monthly[0][0],
+    b = filter.to?.slice(0, 7) || monthly.at(-1)[0]
+  const keys = []
+  let date = new Date(a + '-01T00:00Z')
+  while (date.toISOString().slice(0, 7) <= b && keys.length <= 12) {
+    keys.push(date.toISOString().slice(0, 7))
+    date.setUTCMonth(date.getUTCMonth() + 1)
+  }
+  const axis = keys.length > 12 ? Array.from(months.keys()) : keys
+  const values = (key) => months.get(key) || [0, 0, 0]
+  const visible = monthly.flatMap(([, ...v]) => v.filter((_, i) => shown[i]))
+  const lo = Math.min(0, ...visible),
+    hi = Math.max(0, ...visible),
+    range = hi - lo || 1
+  const current = axis.includes(focus) ? focus : monthly.at(-1)[0]
+  const name = (k) =>
+    new Date(k + '-01T00:00Z').toLocaleString('en', { timeZone: 'UTC', month: 'short' })
+  return (
+    <div className="trend">
+      <div className="legend row">
+        {labels.map((l, i) => (
+          <button
+            key={l}
+            aria-pressed={shown[i]}
+            disabled={shown[i] && shown.filter(Boolean).length === 1}
+            onClick={() => toggle(shown.map((on, j) => (i === j ? !on : on)))}
+          >
+            <span className={'swatch tone' + i} />
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="plotbox">
+        <div
+          className="chart"
+          style={{ '--months': axis.length, '--base': (-lo / range) * 100 + '%' }}
+        >
+          {axis.map((k) => (
+            <button
+              key={k}
+              aria-label={
+                k +
+                ' ' +
+                values(k)
+                  .map((n, i) => labels[i] + ' ' + fmt(n))
+                  .join(', ')
+              }
+              aria-pressed={current === k}
+              onMouseEnter={() => highlight(k)}
+              onFocus={() => highlight(k)}
+              onClick={() => highlight(k)}
+            >
+              <div className="bars">
+                {values(k).map(
+                  (n, i) =>
+                    shown[i] && (
+                      <i
+                        key={i}
+                        className={'tone' + i}
+                        style={{
+                          height: (Math.abs(n) / range) * 100 + '%',
+                          bottom: ((Math.min(0, n) - lo) / range) * 100 + '%',
+                        }}
+                      />
+                    ),
+                )}
+              </div>
+              <small>{name(k)}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="reading" aria-live="polite">
+        <b>
+          {name(current)} {current.slice(0, 4)}
+        </b>
+        {values(current).map(
+          (n, i) =>
+            shown[i] && (
+              <div key={i}>
+                <small>{labels[i]}</small>
+                {fmt(n)}
+              </div>
+            ),
+        )}
+      </div>
+    </div>
+  )
+}
+function Progress({ data }) {
+  const steps = [
+    ['Business', !!data.profile.businessName, '/profile'],
+    ['First client', data.clients.length > 0, '/clients/new'],
+    ['First invoice', data.invoices.some(active), '/invoices/create'],
+    ['First payment', data.invoices.some((x) => x.paid), '/payments'],
+  ]
+  const done = steps.filter((x) => x[1]).length
+  if (done === steps.length) return null
+  return (
+    <section className="setup-rail">
+      <b>Workspace setup · {done}/4</b>
+      {steps.map(([title, ready, url], i) =>
+        ready ? (
+          <span key={title}>✓ {title}</span>
+        ) : (
+          <Link key={title} to={url}>
+            {i + 1} · {title}
+          </Link>
+        ),
+      )}
+    </section>
+  )
+}
 export default function Reports() {
   const { data, section, refresh } = useDesk()
   const year = fiscal(today())
   const [filter, set] = useState({
     from: year + '-04-01',
     to: year + 1 + '-03-31',
-    currency: 'INR',
+    currency: data.profile.currency || 'INR',
   })
   const { from, to, currency } = filter
   const f = fields(filter, (v) => set({ ...filter, ...v }))
@@ -63,7 +181,10 @@ export default function Reports() {
   const fmt = (n) => money(n, currency)
   const amount = (x) => x.total * signed(x)
   const overdue = open.filter((x) => status(x) === 'Overdue')
-  const max = Math.max(1, ...Object.values(months).flat().map(Math.abs))
+  const settled = sum(all, (d) => d.paid),
+    outstanding = sum(open, balance)
+  const portion =
+    settled + outstanding ? Math.round((100 * settled) / (settled + outstanding)) : null
   const monthly = Object.keys(months)
     .sort()
     .map((m) => [m, ...months[m]])
@@ -179,15 +300,22 @@ export default function Reports() {
       <p className="print-only">
         {currency} · {from || 'Beginning'} to {to || 'Present'}
       </p>
-      <div className="row controls">
+      {!cash && !report && <Progress data={data} />}
+      <div className="row controls period">
         {f('from', 'From', 'date')}
         {f('to', 'To', 'date')}
         {f('currency')}
         <button onClick={() => set({ ...filter, from: year - 1 + '-04-01', to: year + '-03-31' })}>
           Last FY
         </button>
+        <button onClick={() => set({ ...filter, from: year + '-04-01', to: year + 1 + '-03-31' })}>
+          This FY
+        </button>
+        <button onClick={() => set({ ...filter, from: today().slice(0, 7) + '-01', to: today() })}>
+          This month
+        </button>
       </div>
-      {to < from && <p role="alert">End date precedes start.</p>}
+      {to && from && to < from && <p role="alert">End date precedes start.</p>}
       {cash ? (
         <>
           <p>Verified receipts less refunds and expenses by transaction date.</p>
@@ -196,43 +324,30 @@ export default function Reports() {
       ) : (
         <>
           <section className="metrics">
-            {metrics.map(([label, n]) => (
-              <div key={label}>
+            {metrics.map(([label, n], i) => (
+              <Link key={label} to={['/invoices', '/payments', '/expenses', '/ledger'][i]}>
                 <span>{label}</span>
                 <strong>{fmt(n)}</strong>
-              </div>
+              </Link>
             ))}
           </section>
-          <p>
-            Sales use document dates including GST. Cash uses transaction dates. Net movement
-            excludes unrecorded costs and is not audited profit.
-          </p>
+          {report && (
+            <p>
+              Sales include GST by document date. Cash movement reflects recorded transactions only.
+            </p>
+          )}
           {report ? (
             dataSets.map((x) => dataset(x))
           ) : (
             <>
-              <div className="overview">
+              <div className="overview primaryOverview">
                 <section className="block">
-                  <h2>Monthly movement</h2>
-                  <div className="legend row">
-                    <span>Invoiced</span>
-                    <span>Collected</span>
-                    <span>Expenses</span>
+                  <div className="bar">
+                    <h2>Monthly movement</h2>
+                    <Link to="/reports">Full report ↗</Link>
                   </div>
                   {monthly.length ? (
-                    monthly.map(([key, ...points]) => (
-                      <div className="chart" key={key}>
-                        <span>{key}</span>
-                        <div>
-                          {points.map((n, i) => (
-                            <div key={i} className={'series series' + i}>
-                              <div style={{ width: (Math.abs(n) / max) * 100 + '%' }} />
-                              <small>{fmt(n)}</small>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))
+                    <Trend {...{ monthly, fmt, filter }} />
                   ) : (
                     <div className="empty">
                       <h3>Start your ledger</h3>
@@ -244,10 +359,21 @@ export default function Reports() {
                 </section>
                 <section className="block">
                   <h2>Receivables today</h2>
-                  <strong className="large">{fmt(sum(open, balance))}</strong>
-                  <p>
-                    All issue dates · {overdue.length} overdue · {fmt(sum(overdue, balance))}
-                  </p>
+                  <div className="collection bar">
+                    <div>
+                      <strong className="large">{fmt(outstanding)}</strong>
+                      <p>
+                        All dates · {overdue.length} overdue · {fmt(sum(overdue, balance))}
+                      </p>
+                    </div>
+                    {portion !== null && (
+                      <div className="ring" style={{ '--share': portion + '%' }}>
+                        <div>
+                          {portion}%<small>collected</small>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                   {open.slice(0, 6).map((d) => (
                     <Link className="bar line" key={d.id} to={'/invoices/' + d.id}>
                       <span>
@@ -260,27 +386,37 @@ export default function Reports() {
                   {overdue.length > 0 && (
                     <Link to={'/invoices/' + overdue[0].id}>Review oldest overdue invoice</Link>
                   )}
-                  <h3>Invoice status · all dates</h3>
-                  {groups(
-                    docs.filter((d) => d.kind === 'Invoice'),
-                    status,
-                    () => 1,
-                  ).map(([s, n]) => (
-                    <div className="bar line" key={s}>
-                      {s}
-                      <b>{n}</b>
-                    </div>
-                  ))}
+                  {all.length > 0 ? (
+                    <details>
+                      <summary>Invoice status · all dates</summary>
+                      {groups(
+                        docs.filter((d) => d.kind === 'Invoice'),
+                        status,
+                        () => 1,
+                      ).map(([s, n]) => (
+                        <div className="bar line" key={s}>
+                          {s}
+                          <b>{n}</b>
+                        </div>
+                      ))}
+                    </details>
+                  ) : (
+                    <Link to="/invoices">View documents</Link>
+                  )}
                 </section>
               </div>
-              <div className="overview">
-                {dataset(dataSets[3], 5)}
-                {dataset(dataSets[4], 5)}
-              </div>
-              <div className="overview">
-                {dataset(dataSets[6], 3)}
-                {dataset(dataSets[7])}
-              </div>
+              {sales.length > 0 && (
+                <div className="overview">
+                  {dataset(dataSets[3], 5)}
+                  {dataset(dataSets[4], 5)}
+                </div>
+              )}
+              {all.length > 0 && (
+                <div className="overview">
+                  {dataset(dataSets[6], 3)}
+                  {dataset(dataSets[7])}
+                </div>
+              )}
               <section className="block">
                 <h2>Recent activity</h2>
                 {data.events.slice(0, 6).map((e, i) => (

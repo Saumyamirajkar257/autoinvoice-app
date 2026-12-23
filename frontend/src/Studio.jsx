@@ -37,7 +37,7 @@ export default function Studio() {
     return {
       clientId: '',
       kind: section === 'quotations' ? 'Quotation' : 'Invoice',
-      currency: 'INR',
+      currency: p.currency || 'INR',
       template: p.template || 'Editorial',
       terms: p.terms,
       items: [blank()],
@@ -47,7 +47,7 @@ export default function Studio() {
       number: saved?.id || '',
       version: saved?.version,
       created: saved?.created || today(),
-      due: saved?.due ?? days(15),
+      due: saved?.due ?? days(p.termsDays ?? 15),
       ...(params.has('copy')
         ? { kind: source?.kind === 'Credit note' ? 'Invoice' : source?.kind }
         : {}),
@@ -152,7 +152,19 @@ export default function Studio() {
   if (!p.businessName) problem = 'Add a business name to preview, save or issue this document.'
   async function submit(issue) {
     if (problem || busy) return
-    if (issue && !confirm('Issue this document? It will be locked for editing.')) return
+    if (
+      issue &&
+      !confirm(
+        'Issue this document? It will be locked for editing.' +
+          (d.kind === 'Invoice' &&
+          d.clientEmail &&
+          (saved?.schedule ? data.mail?.autoRecurring : data.mail?.autoInvoice) &&
+          data.config.email !== 'Disabled'
+            ? ' Queue email to ' + d.clientEmail + ' via ' + data.config.email + '.'
+            : ''),
+      )
+    )
+      return
     wait(true)
     try {
       const w = await write(
@@ -226,7 +238,11 @@ export default function Studio() {
     <>
       <Title
         title="Invoice Studio"
-        sub={p.businessName + ' · ' + (saved ? 'Revision ' + saved.version : 'New document')}
+        sub={
+          (p.businessName || 'Draft workspace') +
+          ' · ' +
+          (saved ? 'Revision ' + saved.version : 'New document')
+        }
       >
         <button
           aria-label="Undo"
@@ -447,7 +463,30 @@ export default function Studio() {
             {f('discountType')}
             {f('roundOff', 'Round to whole unit', 'checkbox')}
           </div>
+          {calc && (
+            <section className="totals">
+              {[
+                ['Subtotal', calc.subtotal],
+                ['Discounts', -calc.discountMinor],
+                ['Taxable value', calc.taxable],
+                ['Exempt', calc.exempt],
+                ['CGST', calc.cgst],
+                ['SGST', calc.sgst],
+                ['IGST', calc.igst],
+                ['Round-off', calc.adjustment],
+                ['Total', calc.total],
+              ]
+                .filter(([key, n]) => n || key === 'Total')
+                .map(([key, n]) => (
+                  <div className="bar" key={key}>
+                    {key}
+                    <b>{money(n, d.currency)}</b>
+                  </div>
+                ))}
+            </section>
+          )}
           {f('notes', 'Notes', 'area')}
+          {f('instructions', 'Payment instructions', 'area')}
           {f('terms', 'Terms and conditions', 'area')}
           {problem && <p role="status">{problem}</p>}
           <div className="row bottomActions">

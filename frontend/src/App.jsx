@@ -98,6 +98,38 @@ export default function App() {
     }
   }, [token, key === 'pay'])
   useEffect(() => {
+    if (!data || !token || key === 'pay') return
+    const jobs = [...(data.statements || []), ...data.invoices.flatMap((d) => d.deliveries)]
+    const fast = jobs.some((j) => j.id && ['Queued', 'Sending'].includes(j.status))
+    const slow =
+      jobs.some((j) => j.status === 'Retry scheduled') ||
+      data.recurring.some((r) => r.automatic && !r.paused) ||
+      data.mail?.overdue ||
+      data.mail?.upcoming
+    if (!fast && !slow) return
+    const abort = new AbortController()
+    let timer,
+      interval = fast ? 1400 : ['settings', 'recurring'].includes(key) ? 5000 : 30000
+    async function poll() {
+      try {
+        if (!document.hidden) {
+          const next = await api('/workspace?since=' + data.version, null, 'GET', abort.signal)
+          if (!abort.signal.aborted)
+            set((prev) => (prev && next.version > prev.version ? next : prev))
+        }
+      } catch {
+        interval = 30000
+      } finally {
+        if (!abort.signal.aborted) timer = setTimeout(poll, interval)
+      }
+    }
+    timer = setTimeout(poll, interval)
+    return () => {
+      abort.abort()
+      clearTimeout(timer)
+    }
+  }, [data, token, key])
+  useEffect(() => {
     open('')
     search('')
     window.scrollTo(0, 0)
@@ -120,7 +152,7 @@ export default function App() {
     }
   }, [notice])
   const toggle = (
-    <button aria-label="Toggle theme" onClick={() => theme(!dark)}>
+    <button title="Toggle theme" aria-label="Toggle theme" onClick={() => theme(!dark)}>
       {dark ? <Sun /> : <Moon />}
     </button>
   )
@@ -198,6 +230,10 @@ export default function App() {
             <Mark />
           </Link>
           <nav>{links}</nav>
+          <Link className="business-id" title={brand} to="/profile">
+            <Building2 />
+            <span>{brand}</span>
+          </Link>
         </aside>
         <div className="workspace">
           <div className="top bar">
@@ -218,14 +254,18 @@ export default function App() {
               </span>
             </div>
             <div className="row">
-              <button aria-label="Search" onClick={() => open('Search')}>
+              <button title="Search" aria-label="Search" onClick={() => open('Search')}>
                 <Search />
-                <span className="desktop">Search ⌘ K</span>
+                <span className="desktop">Search · Ctrl K</span>
               </button>
-              <button aria-label="Quick create" onClick={() => open('Create')}>
+              <button title="Quick create" aria-label="Quick create" onClick={() => open('Create')}>
                 <Plus />
               </button>
-              <button aria-label="Notifications" onClick={() => open('Notifications')}>
+              <button
+                title="Notifications"
+                aria-label="Notifications"
+                onClick={() => open('Notifications')}
+              >
                 <Bell />
                 {alerts.length + due.length || ''}
               </button>
@@ -298,7 +338,7 @@ export default function App() {
                 ))}
                 {due.map((r) => (
                   <Link key={r.id} to="/recurring" onClick={() => open('')}>
-                    Prepare recurring draft · {r.source}
+                    {r.automatic ? 'Scheduled issue' : 'Prepare recurring draft'} · {r.source}
                   </Link>
                 ))}
                 {!alerts.length && !due.length && 'No payments need attention.'}

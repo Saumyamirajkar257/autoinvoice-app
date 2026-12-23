@@ -1,7 +1,17 @@
 import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Title, Table, Modal, fields, useDesk } from './ui'
-import { today, money, active, status, balance, currencies } from './finance.mjs'
+import { Eye } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { Title, Table, Modal, fields, useDesk, csv } from './ui'
+import {
+  today,
+  money,
+  active,
+  status,
+  balance,
+  currencies,
+  decimalString,
+  creditAmounts,
+} from './finance.mjs'
 import { api, save } from './api'
 import Preview from './Preview'
 export function Download({ path, name, receipt }) {
@@ -30,10 +40,7 @@ export function PaymentForm({ doc, submit, busy, label }) {
   const [row, set] = useState({
     date: today(),
     method: 'UPI',
-    amount: (
-      (label === 'Refund' ? doc.paid : balance(doc)) /
-      10 ** currencies[doc.currency]
-    ).toFixed(currencies[doc.currency]),
+    amount: decimalString(label === 'Refund' ? doc.paid : balance(doc), doc.currency),
   })
   const f = fields(row, (v) => set({ ...row, ...v }))
   return (
@@ -48,6 +55,7 @@ export function PaymentForm({ doc, submit, busy, label }) {
         {f('amount', 'Amount (' + doc.currency + ')')}
         {f('date', 'Date', 'date')}
         {f('method')}
+        {f('notes', 'Payment notes')}
         {f('reference', 'Unique reference', 'text', { minLength: 3, required: true })}
       </div>
       <button className="primary" disabled={busy}>
@@ -56,12 +64,82 @@ export function PaymentForm({ doc, submit, busy, label }) {
     </form>
   )
 }
+function CreditForm({ d, data, submit, busy }) {
+  const [lines, set] = useState(() =>
+    d.items.map((item, index) => {
+      const used = data.invoices
+        .filter((x) => x.kind === 'Credit note' && x.source === d.id)
+        .reduce((n, x) => n + (x.items.find((a) => a.sourceIndex === index)?.total || 0), 0)
+      return decimalString(item.total - used, d.currency)
+    }),
+  )
+  const [reason, note] = useState('')
+  let totals, error
+  try {
+    totals = creditAmounts(d, data.invoices, lines)
+  } catch (e) {
+    error = e.message
+  }
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (totals) submit({ lines, reason })
+      }}
+    >
+      <p>
+        Enter a tax-inclusive amount for each line. Use zero to skip a line. Open balance{' '}
+        {money(balance(d), d.currency)}.
+      </p>
+      {d.items.map((i, n) => (
+        <label key={n}>
+          {n + 1} · {i.description}
+          <input
+            aria-label={'Credit line ' + (n + 1)}
+            inputMode="decimal"
+            value={lines[n]}
+            onChange={(e) => set(lines.map((v, j) => (n === j ? e.target.value : v)))}
+          />
+        </label>
+      ))}
+      <label>
+        Credit reason
+        <input value={reason} maxLength={160} required onChange={(e) => note(e.target.value)} />
+      </label>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        <div className="bar">
+          <b>{money(totals.total, d.currency)}</b>Includes tax of{' '}
+          {money(totals.taxMinor, d.currency)}
+        </div>
+      )}
+      <button className="primary" disabled={busy || !totals || !reason.trim()}>
+        Confirm credit
+      </button>
+    </form>
+  )
+}
 export default function Sales() {
   const { data, id, section, write, refresh, go, tell } = useDesk()
+  const location = useLocation()
+  const [choosing, choose] = useState(false)
   const [date, schedule] = useState(today())
   const [filter, select] = useState('')
+  const [from, after] = useState(''),
+    [to, before] = useState(''),
+    [order, sort] = useState('Newest'),
+    [chosen, pick] = useState([])
+  const canSend = data.config.email !== 'Disabled'
   const [q, find] = useState(''),
-    [modal, show] = useState(''),
+    [modal, show] = useState(() =>
+      id && location.state?.start === 'payment'
+        ? 'Record payment'
+        : id && location.state?.start === 'credit'
+          ? 'Review credit'
+          : '',
+    ),
     [error, fail] = useState(''),
     [busy, wait] = useState(false),
     [mail, setMail] = useState({}),
@@ -111,6 +189,13 @@ export default function Sales() {
     show('Email preview')
   }
   if (!id) {
+    const targets = data.invoices.filter(
+      (x) =>
+        active(x) &&
+        balance(x) > 0 &&
+        (payments || !x.payments.some((p) => p.status === 'Pending')),
+    )
+    const within = (date) => (!from || date >= from) && (!to || date <= to)
     const list = data.invoices.filter(
       (x) =>
         (invoice
@@ -118,6 +203,7 @@ export default function Sales() {
           : payments
             ? x.payments.length
             : x.kind === (section === 'credits' ? 'Credit note' : 'Quotation')) &&
+        (payments || within(x.created)) &&
         (!filter || status(x) === filter || x.status === filter) &&
         (payments ||
           [x.id, x.client, status(x), ...x.payments.map((p) => p.reference)]
@@ -125,15 +211,27 @@ export default function Sales() {
             .toLowerCase()
             .includes(q.toLowerCase())),
     )
+    if (!payments)
+      list.sort((a, b) =>
+        order === 'Client'
+          ? a.client.localeCompare(b.client)
+          : order === 'Number'
+            ? a.id.localeCompare(b.id)
+            : order === 'Oldest'
+              ? a.created.localeCompare(b.created)
+              : b.created.localeCompare(a.created),
+      )
     const rows = list.flatMap((x) => {
       const link = <Link to={'/invoices/' + x.id}>{x.id}</Link>
       return payments
         ? x.payments
-            .filter((p) =>
-              [x.id, x.client, p.date, p.method, p.reference, p.status]
-                .join(' ')
-                .toLowerCase()
-                .includes(q.toLowerCase()),
+            .filter(
+              (p) =>
+                within(p.date) &&
+                [x.id, x.client, p.date, p.method, p.reference, p.status]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(q.toLowerCase()),
             )
             .map((p) => [
               link,
@@ -146,16 +244,40 @@ export default function Sales() {
             ])
         : [
             [
-              link,
+              <div className="row">
+                <input
+                  type="checkbox"
+                  aria-label={'Select ' + x.id}
+                  checked={chosen.includes(x.id)}
+                  onChange={(e) =>
+                    pick(e.target.checked ? [...chosen, x.id] : chosen.filter((v) => v !== x.id))
+                  }
+                />
+                {link}
+                <button
+                  className="eye"
+                  title="Quick preview"
+                  aria-label={'Preview ' + x.id}
+                  onClick={() => show(x.id)}
+                >
+                  <Eye />
+                </button>
+              </div>,
               x.client,
               x.created,
               x.due,
-              status(x),
+              <span className={'state ' + status(x).split(' ')[0]}>{status(x)}</span>,
               money(x.total, x.currency),
               active(x) ? money(balance(x), x.currency) : '',
             ],
           ]
     })
+    if (payments) rows.sort((a, b) => b[2].localeCompare(a[2]))
+    const selected = list.filter((x) => chosen.includes(x.id))
+    const scope = selected.length ? selected : list
+    const totals = new Map()
+    for (const x of list.filter(active))
+      totals.set(x.currency, (totals.get(x.currency) || 0) + balance(x))
     return (
       <>
         <Title
@@ -171,17 +293,48 @@ export default function Sales() {
             payments
               ? 'Open a document to record or review a payment.'
               : section === 'credits'
-                ? 'Create a full credit from an unpaid invoice.'
+                ? 'Open an invoice to credit some or all of its unpaid balance.'
                 : rows.length + (rows.length === 1 ? ' document' : ' documents')
           }
         >
           <button onClick={refresh}>Refresh</button>
+          {(payments || section === 'credits') && (
+            <button className="primary" onClick={() => choose(true)}>
+              {payments ? 'Record payment' : 'New credit note'}
+            </button>
+          )}
           {(invoice || section === 'quotations') && (
             <Link className="primary" to={'/' + section + '/create'}>
               {invoice ? 'New invoice' : 'New quotation'}
             </Link>
           )}
         </Title>
+        {choosing && (
+          <Modal title="Choose an open invoice" close={() => choose(false)}>
+            {targets.length ? (
+              <div className="stack">
+                {targets.map((x) => (
+                  <Link
+                    className="bar line"
+                    key={x.id}
+                    to={'/invoices/' + x.id}
+                    state={{ start: payments ? 'payment' : 'credit' }}
+                  >
+                    <span>
+                      {x.id} · {x.client}
+                    </span>
+                    {money(balance(x), x.currency)}
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <>
+                <p>No eligible open invoices. Check pending references and balances.</p>
+                <Link to="/invoices">View invoices</Link>
+              </>
+            )}
+          </Modal>
+        )}
         <div className="row controls">
           {!payments && (
             <select
@@ -204,6 +357,8 @@ export default function Sales() {
                 'Cancelled',
                 'Approved',
                 'Credited',
+                'Partially credited',
+                'Declined',
               ].map((x) => (
                 <option key={x}>{x}</option>
               ))}
@@ -217,7 +372,76 @@ export default function Sales() {
               turn(0)
             }}
           />
+          <input
+            aria-label="From date"
+            type="date"
+            onChange={(e) => {
+              after(e.target.value)
+              turn(0)
+            }}
+          />
+          <input
+            aria-label="Through date"
+            type="date"
+            onChange={(e) => {
+              before(e.target.value)
+              turn(0)
+            }}
+          />
+          {!payments && (
+            <select
+              aria-label="Sort documents"
+              value={order}
+              onChange={(e) => {
+                sort(e.target.value)
+                turn(0)
+              }}
+            >
+              {['Newest', 'Oldest', 'Client', 'Number'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          )}
+          {!payments && list.length > 0 && (
+            <button
+              onClick={() => pick(selected.length === list.length ? [] : list.map((x) => x.id))}
+            >
+              {selected.length === list.length ? 'Clear selection' : 'Select filtered'}
+            </button>
+          )}
+          <button
+            disabled={!rows.length}
+            onClick={() =>
+              csv(
+                payments
+                  ? [
+                      ['Number', 'Client', 'Date', 'Method', 'Reference', 'Review', 'Amount'],
+                      ...rows.map(([link, ...row]) => [link.props.children, ...row]),
+                    ]
+                  : scope.map((x) => ({
+                      number: x.id,
+                      client: x.client,
+                      date: x.created,
+                      due: x.due,
+                      status: status(x),
+                      currency: x.currency,
+                      total: decimalString(x.total, x.currency),
+                      outstanding: active(x) ? decimalString(balance(x), x.currency) : '',
+                    })),
+                section,
+              )
+            }
+          >
+            Export {selected.length ? selected.length + ' selected' : 'CSV'}
+          </button>
         </div>
+        {invoice && totals.size > 0 && (
+          <div className="row outstanding">
+            {Array.from(totals, ([c, n]) => (
+              <b key={c}>{money(n, c)} open</b>
+            ))}
+          </div>
+        )}
         <Table
           headers={
             payments
@@ -226,6 +450,17 @@ export default function Sales() {
           }
           rows={rows.slice(page * 30, page * 30 + 30)}
         />
+        {modal && (
+          <Modal title={'Preview ' + modal} close={() => show('')} wide>
+            <div className="stack">
+              <div className="bar">
+                <Link to={'/invoices/' + modal}>Open details</Link>
+                <Download path={'/invoices/' + modal} name={modal} />
+              </div>
+              <Preview url={'/invoices/' + modal + '/pdf'} />
+            </div>
+          </Modal>
+        )}
         {rows.length > 30 && (
           <div className="row">
             <button disabled={!page} onClick={() => turn(page - 1)}>
@@ -243,7 +478,7 @@ export default function Sales() {
   if (!d) return <p>Document unavailable.</p>
   const draft = d.status === 'Draft',
     open = !['Cancelled', 'Draft', 'Credited'].includes(d.status)
-  const url = d.link?.expires > Date.now() && location.origin + '/pay/' + d.link.token
+  const url = d.link?.expires > Date.now() && window.location.origin + '/pay/' + d.link.token
   const payable = active(d) && balance(d) > 0
   return (
     <>
@@ -281,7 +516,7 @@ export default function Sales() {
                 {p.status} · {money(p.amount, d.currency)}
               </b>
               <p>
-                {p.method} · {p.reference} · {p.date}
+                {p.method} · {p.reference} · {p.date} {p.notes}
               </p>
               <div className="row">
                 {p.status === 'Pending' ? (
@@ -301,7 +536,7 @@ export default function Sales() {
                   p.status !== 'Rejected' && (
                     <>
                       <Download path={path} receipt={p.id} />
-                      {p.status === 'Verified' && d.clientEmail && (
+                      {p.status === 'Verified' && canSend && d.clientEmail && (
                         <button onClick={() => compose('Receipt', p.id)}>Email receipt</button>
                       )}
                     </>
@@ -338,7 +573,8 @@ export default function Sales() {
                 <button onClick={() => act('share')}>
                   {url ? 'Replace link' : 'Create private link'}
                 </button>
-                {d.clientEmail && (
+                {!canSend && <Link to="/settings">Configure email</Link>}
+                {canSend && d.clientEmail && (
                   <>
                     <button onClick={() => compose('Document')}>Email PDF</button>
                     {payable && <button onClick={() => compose('Reminder')}>Reminder</button>}
@@ -372,6 +608,21 @@ export default function Sales() {
               ))}
             </section>
           )}
+          {d.source && <Link to={'/invoices/' + d.source}>Source · {d.source}</Link>}
+          <Link to={'/clients/' + d.clientId}>Client profile · {d.client}</Link>
+          <details>
+            <summary>Activity timeline</summary>
+            <p>
+              {d.created} · {d.kind} created
+            </p>
+            {data.events
+              .filter((x) => x.action.endsWith(' · ' + d.id) || x.action === 'Revised ' + d.id)
+              .map((x, i) => (
+                <p key={i}>
+                  {new Date(x.time).toLocaleString()} · {x.action}
+                </p>
+              ))}
+          </details>
           {d.converted ? (
             <Link to={'/invoices/' + d.converted}>View {d.converted}</Link>
           ) : (
@@ -380,15 +631,8 @@ export default function Sales() {
               <button onClick={() => act('convert')}>Convert to invoice</button>
             )
           )}
-          {payable && !d.payments.some((x) => x.status === 'Pending') && !d.paid && (
-            <button
-              onClick={() => {
-                const reason = prompt('Issue a full credit note? Enter the reason.')
-                if (reason) act('credit', { reason })
-              }}
-            >
-              Issue credit note
-            </button>
+          {payable && !d.payments.some((x) => x.status === 'Pending') && (
+            <button onClick={() => show('Review credit')}>Issue credit note</button>
           )}
           {!d.converted &&
             !d.payments.length &&
@@ -414,18 +658,21 @@ export default function Sales() {
       {modal && (
         <Modal title={modal} close={() => show('')}>
           {error && <p role="alert">{error}</p>}
-          {modal === 'Email preview' ? (
+          {modal === 'Review credit' ? (
+            <CreditForm {...{ d, data, busy }} submit={(body) => act('credit', body)} />
+          ) : modal === 'Email preview' ? (
             <div className="stack">
               <p>
                 To {d.clientEmail} · {data.config.email} transport
               </p>
               <textarea
+                aria-label="Email message"
                 rows="8"
                 value={mail.message}
                 onChange={(e) => setMail({ ...mail, message: e.target.value })}
               />
               <button className="primary" disabled={busy} onClick={() => act('send', mail)}>
-                {data.config.email === 'Mock' ? 'Send mock email' : 'Send email'}
+                {data.config.email === 'Local capture' ? 'Send to test inbox' : 'Queue email'}
               </button>
             </div>
           ) : (

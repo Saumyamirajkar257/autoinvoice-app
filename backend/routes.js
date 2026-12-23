@@ -159,12 +159,19 @@ router.use((req, res, next) => {
   req.write = (label, fn) => res.json(db.change(req.uid, label, fn))
   next()
 })
-router.get('/workspace', (req, res) =>
-  res.json({
-    ...db.get(req.uid),
-    config: { email: mail.mode(), ai: 'Local rules' },
-    user: req.user,
-  }),
+router.get(
+  '/workspace',
+  (req, res, next) => {
+    if (req.query.since !== undefined && String(db.get(req.uid).version) === req.query.since)
+      return res.json({ version: Number(req.query.since) })
+    next()
+  },
+  (req, res) =>
+    res.json({
+      ...db.get(req.uid),
+      config: { email: mail.mode(), ai: 'Local rules' },
+      user: req.user,
+    }),
 )
 router.get('/admin/overview', requireAdmin, (req, res) => res.json({ status: 'online' }))
 router.get('/profile', (req, res) => res.json(db.get(req.uid).profile))

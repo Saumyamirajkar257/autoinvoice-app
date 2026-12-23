@@ -170,3 +170,44 @@ test('weekly automatic issue, time zones, statement, reminders and payment ackno
   assert.equal(db.get('two').statements[0].status, 'Captured locally')
   assert.equal(db.get('two').invoices[0].deliveries[1].status, 'Skipped')
 })
+test('a fresh process drains durable jobs, permanent SMTP rejection and stale reminders stay unsent', async (t) => {
+  let accepted = 0
+  const server = await startCapture((raw, done) => {
+    if (raw.includes('fail@example.invalid'))
+      return done(Object.assign(Error('Declined'), { responseCode: 550 }))
+    accepted++
+    done(null, 'ok')
+  })
+  t.after(() => server.close())
+  for (const key of ['normal', 'failed', 'cancelled', 'changed']) {
+    db.change(key, 'issue', (w) => {
+      const d = seed(w, key === 'failed' ? { clientEmail: 'fail@example.invalid' } : {})
+      worker.queue(d, key === 'changed' || key === 'cancelled' ? 'Reminder' : 'Document', key)
+      if (key === 'cancelled') d.status = 'Cancelled'
+      if (key === 'changed')
+        record(
+          w,
+          d,
+          { amount: '7', method: 'Cash', date: today(), reference: 'Changed' },
+          'record-payment',
+        )
+    })
+  }
+  const restart = () =>
+    new Promise((resolve, reject) => {
+      require('node:child_process').execFile(
+        process.execPath,
+        ['-e', "require('./worker').tick().then(()=>process.exit(0))"],
+        { cwd: __dirname, timeout: 20000 },
+        (err) => (err ? reject(err) : resolve()),
+      )
+    })
+  await restart()
+  await restart()
+  const status = (key) => db.get(key).invoices[0].deliveries[0].status
+  assert.equal(accepted, 1)
+  assert.equal(status('normal'), 'Captured locally')
+  assert.equal(status('failed'), 'Failed')
+  assert.equal(status('cancelled'), 'Skipped')
+  assert.equal(status('changed'), 'Skipped')
+})

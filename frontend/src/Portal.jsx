@@ -41,13 +41,21 @@ export default function Portal({ token }) {
           </p>
           {error && <p role="alert">{error}</p>}
           {d.kind === 'Quotation' &&
-            d.status !== 'Approved' &&
+            ['Sent', 'Issued'].includes(d.status) &&
             (d.due < today() ? (
               <p>This quotation has expired. Ask for an updated quotation.</p>
             ) : (
-              <button disabled={busy} className="primary" onClick={() => load('/approve', {})}>
-                Approve quotation
-              </button>
+              <div className="row">
+                <button disabled={busy} className="primary" onClick={() => load('/approve', {})}>
+                  Approve quotation
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => confirm('Decline this quotation?') && load('/decline', {})}
+                >
+                  Decline quotation
+                </button>
+              </div>
             ))}
           {active(d) && (
             <>

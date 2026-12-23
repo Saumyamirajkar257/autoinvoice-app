@@ -68,6 +68,7 @@ function queue(d, kind, key, { message = '', receipt, auto = false, now = Date.n
     next: now,
     to: d.clientEmail,
     message,
+    ...(kind === 'Reminder' && !auto ? { expectedBalance: balance(d) } : {}),
     receipt: receipt || '',
     status: 'Queued',
     transport: mail.mode(),
@@ -150,7 +151,19 @@ function reminderKey(w, d, now) {
       : w.mail.overdue && days <= -w.mail.after
         ? 'overdue:' + d.due
         : null
-  if (key && !d.deliveries.some((x) => x.key === key)) return key
+  if (
+    key &&
+    !d.deliveries.some(
+      (x) =>
+        x.key === key ||
+        (x.kind === 'Reminder' &&
+          ['Queued', 'Sending', 'Retry scheduled', 'Check provider'].includes(x.status)) ||
+        (x.kind === 'Reminder' &&
+          ['Captured locally', 'Provider accepted'].includes(x.status) &&
+          localDay(w, Date.parse(x.finished || x.time)) === localDay(w, now)),
+    )
+  )
+    return key
 }
 function ready(w, s, now) {
   return s.automatic && !s.paused && s.next <= localDay(w, now)
@@ -198,7 +211,8 @@ function eligible(w, job, d, now) {
   )
     return false
   if (job.kind === 'Reminder') {
-    if (!mayRemind(d)) return false
+    if (!mayRemind(d) || (job.expectedBalance !== undefined && balance(d) !== job.expectedBalance))
+      return false
     if (job.auto)
       return job.key.startsWith('before:')
         ? w.mail?.upcoming && d.due > localDay(w, now)
@@ -263,6 +277,7 @@ async function deliver(uid, id, now = Date.now()) {
       job.status = 'Skipped'
       return
     }
+    delete job.reason
     Object.assign(job, { status: 'Sending', claim, started: now, attempts: job.attempts + 1 })
   })
   const row = jobs(w).find((x) => x.job.claim === claim)
@@ -302,6 +317,13 @@ async function deliver(uid, id, now = Date.now()) {
   db.change(uid, update.status + ' · ' + job.subject, (w) => {
     const current = jobs(w).find((x) => x.job.claim === claim)
     if (!current) return
+    current.job.history ??= []
+    current.job.history.push({
+      attempt: job.attempts,
+      time: new Date(now).toISOString(),
+      status: update.status,
+      reason: update.reason,
+    })
     Object.assign(current.job, update, { finished: new Date(now).toISOString() })
     delete current.job.claim
     if (

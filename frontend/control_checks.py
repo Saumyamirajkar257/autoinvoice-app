@@ -1,4 +1,4 @@
-"""Exercise controls on the disposable, local mock-email host only."""
+"""Exercise controls on the disposable, local SMTP capture host only."""
 
 import io
 import json
@@ -322,6 +322,8 @@ def records(p):
         "Modern Ledger",
         "Classic Business",
         "Executive",
+        "Precision",
+        "Atelier",
         "Editorial",
     ]:
         option = p.locator(".gallery button").filter(has_text=family)
@@ -386,7 +388,8 @@ def records(p):
     click(dialog, "Remove image")
     fill(dialog, "Amount", "36")
     click(dialog, "Save expense")
-    expect(p.get_by_text("₹36.00", exact=True)).to_be_visible()
+    expect(p.locator("tbody").get_by_text("₹36.00", exact=True)).to_be_visible()
+    expect(p.locator(".expense-summary")).to_contain_text("₹36.00")
     assert b"Hosting" in download(p, button(p, "Export CSV"))
     nav(p, "Settings")
     snapshot = json.loads(download(p, button(p, "Export JSON"), ".json"))
@@ -512,9 +515,9 @@ def customer_page(p):
 def mail(p, label):
     click(p, label)
     heading(p, "Email preview")
-    click(p, "Send mock email")
+    click(p, "Send to test inbox")
     expect(p.locator("dialog")).to_have_count(0, timeout=12000)
-    expect(p.locator(".detail")).to_contain_text("Mock sent")
+    expect(p.locator(".detail")).to_contain_text("Captured locally")
 
 
 def recorded(p, label, reference, amount, method):
@@ -587,7 +590,10 @@ def payments(p):
     fill(p, "Filter documents", "REF-1")
     expect(p.locator("tbody tr")).to_have_count(1)
     nav(p, "Payments")
+    heading(p, "Payments")
+    expect(p.locator("tbody tr")).to_have_count(8)
     fill(p, "Filter documents", "REF-1")
+    expect(p.locator("tbody")).to_contain_text("REF-1")
     expect(p.locator("tbody tr")).to_have_count(1)
     link(p, "SALE-1")
     heading(p, "SALE-1")
@@ -667,6 +673,8 @@ def documents(p):
     fill(p, "Filter documents", "BILL-30")
     link(p, "BILL-30")
     click(p, "Issue credit note")
+    fill(p, "Credit reason", "Service returned")
+    click(p, "Confirm credit")
     heading(p, "CN-" + fy() + "-0001")
     nav(p, "Credit notes")
     click(p, "Refresh")
@@ -758,7 +766,125 @@ def recovery(p):
     expect(button(p, "Sign in")).to_be_visible()
 
 
-SUITES = [signup, records, studio, payments, reports, documents, recovery]
+def automation(p):
+    fixture(
+        p,
+        [
+            {"number": "AUTOMATION"},
+            {
+                "number": "DECLINE",
+                "kind": "Quotation",
+                "due": str(indian_date() + timedelta(days=7)),
+            },
+        ],
+    )
+    click(p, "This month")
+    click(p, "This FY")
+    click(p, "Expenses")
+    click(p, "Expenses")
+    nav(p, "Settings")
+    click(p, "Test connection")
+    expect(p.locator(".toast")).to_contain_text(
+        "Local capture connection verified", timeout=12000
+    )
+    for label in [
+        "Newly issued invoices",
+        "Automatically issued recurring invoices",
+        "Receipts for verified payments",
+        "Upcoming due dates",
+        "Overdue balances",
+    ]:
+        p.get_by_label(label).check()
+    fill(p, "Days past due", "1")
+    fill(p, "Sender name", "Test billing")
+    fill(p, "Reply-to address", "reply@example.invalid")
+    click(p, "Save email preferences")
+    expect(p.locator(".outbox")).to_contain_text("Captured locally", timeout=16000)
+    nav(p, "Invoice templates")
+    p.locator(".gallery button").filter(has_text="Atelier").click()
+    choose(p, "Spacing", "Airy")
+    choose(p, "Table Style", "Solid")
+    choose(p, "Business details order", "Buyer first")
+    choose(p, "Logo Position", "Right")
+    choose(p, "Signature Position", "Left")
+    choose(p, "Header Style", "Underlined")
+    fill(p, "Preset name", "Paper white")
+    click(p, "Save preset")
+    expect(p.locator(".toast")).to_have_text("Saved template")
+    p.reload()
+    click(p, "Paper white")
+    expect(p.get_by_role("combobox", name="Spacing", exact=True)).to_have_value("Airy")
+    p.wait_for_function("document.querySelector('canvas')?.width>800", timeout=12000)
+    click(p, "Remove preset")
+    expect(button(p, "Paper white")).to_have_count(0)
+    nav(p, "Invoices")
+    choose(p, "Sort documents", "Number")
+    fill(p, "From date", str(indian_date() - timedelta(days=10)))
+    click(p, "Preview AUTOMATION")
+    p.wait_for_function("document.querySelector('canvas')?.width>800", timeout=12000)
+    click(p, "Close")
+    p.get_by_label("Select AUTOMATION").check()
+    p.get_by_label("Select AUTOMATION").uncheck()
+    click(p, "Select filtered")
+    assert b"AUTOMATION" in download(p, button(p, "Export 1 selected"))
+    click(p, "Clear selection")
+    nav(p, "Credit notes")
+    click(p, "New credit note")
+    p.locator("dialog").get_by_role("link", name=re.compile("AUTOMATION")).click()
+    fill(p, "Credit line 1", "25")
+    fill(p, "Credit reason", "Partial return")
+    click(p, "Confirm credit")
+    link(p, "Source · AUTOMATION")
+    expect(p.locator(".detail h1")).to_have_text("₹75.00")
+    nav(p, "Payments")
+    heading(p, "Payments")
+    click(p, "Record payment")
+    p.locator("dialog").get_by_role("link", name=re.compile("AUTOMATION")).click()
+    fill(p.locator("dialog"), "Unique reference", "AUTOMATIC-RECEIPT")
+    click(p.locator("dialog"), "Record payment")
+    expect(p.locator(".detail")).to_contain_text(
+        "Receipt · Captured locally", timeout=16000
+    )
+    link(p, "Client profile · Studio Lab")
+    click(p, "Email statement")
+    disclosure(p, "Communication history")
+    expect(p.locator("dialog")).to_contain_text(
+        "Client statement · Captured locally", timeout=16000
+    )
+    click(p, "Close")
+    nav(p, "Quotations")
+    link(p, "DECLINE")
+    click(p, "Create private link")
+    c = customer_page(p)
+    click(c, "Decline quotation")
+    expect(c.locator("main")).to_contain_text("Declined")
+    c.close()
+    nav(p, "Invoices")
+    link(p, "New invoice")
+    choose(p, "Choose client", "Studio Lab")
+    fill(p, "Number", "SUBSCRIPTION")
+    fill(p, "Description", "Design retainer")
+    fill(p, "Unit price", "1700")
+    fill(p, "Payment instructions", "Test bank only")
+    button(p, "Issue invoice").first.click()
+    expect(p.locator(".detail")).to_contain_text(
+        "Document · Captured locally", timeout=16000
+    )
+    nav(p, "Recurring")
+    click(p, "Add schedule")
+    choose(p, "Source invoice", "SUBSCRIPTION")
+    choose(p, "Frequency", "Weekly")
+    fill(p, "End date", str(indian_date()))
+    p.get_by_label("Issue automatically").check()
+    click(p, "Save schedule")
+    expect(p.locator("tbody")).to_contain_text("Paused", timeout=16000)
+    nav(p, "Settings")
+    expect(p.locator(".outbox")).to_contain_text("Invoice · INV-", timeout=16000)
+    expect(p.locator(".outbox")).not_to_contain_text("Queued", timeout=16000)
+    expect(p.locator(".outbox")).not_to_contain_text("Failed")
+
+
+SUITES = [signup, records, studio, payments, reports, documents, recovery, automation]
 
 
 def main():
@@ -772,7 +898,7 @@ def main():
                     viewport={"width": 1440, "height": 960}
                 ).new_page()
 
-                # Keep even the Vite browser pass on disposable records and mock mail.
+                # Keep even the Vite browser pass on disposable records and captured mail.
                 def local_only(route):
                     url = urlsplit(route.request.url)
                     if url.path.startswith("/api/"):

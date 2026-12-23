@@ -3,23 +3,66 @@ import { Link, useLocation } from 'react-router-dom'
 import { fields, useDesk, Title, Modal, Table, csv } from './ui'
 import { money, today, templates, balance, active, currencies, minor } from './finance.mjs'
 import { save } from './api'
+import Mail from './Mail'
+const Preview = React.lazy(() => import('./Preview'))
+const branding = [
+  'color',
+  'font',
+  'headerStyle',
+  'parties',
+  'tableStyle',
+  'spacing',
+  'logoPosition',
+  'signaturePosition',
+  'header',
+  'footer',
+  'showContact',
+  'showBank',
+  'showSignature',
+]
 const configs = {
   clients: [
     'Clients',
     'client',
-    ['company', 'email', 'contact', 'phone', 'gstin', 'state', 'address', 'shipping', 'notes'],
+    [
+      'company',
+      'email',
+      'contact',
+      'phone',
+      'pan',
+      'gstin',
+      'state',
+      'address',
+      'shipping',
+      'notes',
+    ],
   ],
   products: [
     'Products & services',
     'item',
-    ['description', 'sku', 'category', 'unit', 'currency', 'rate', 'hsn', 'treatment', 'tax'],
+    [
+      'description',
+      'type',
+      'sku',
+      'category',
+      'unit',
+      'currency',
+      'rate',
+      'hsn',
+      'treatment',
+      'tax',
+    ],
   ],
   expenses: [
     'Expenses',
     'expense',
     ['title', 'category', 'vendor', 'date', 'method', 'currency', 'amount', 'tax', 'notes'],
   ],
-  recurring: ['Recurring invoices', 'schedule', ['source', 'frequency', 'next', 'paused']],
+  recurring: [
+    'Recurring invoices',
+    'schedule',
+    ['source', 'frequency', 'next', 'end', 'automatic', 'paused'],
+  ],
   profile: [
     'Business profile',
     'business',
@@ -32,16 +75,27 @@ const configs = {
       'state',
       'registered',
       'gstin',
+      'pan',
       'prefix',
+      'currency',
+      'termsDays',
       'template',
       'bank',
       'upi',
       'terms',
     ],
   ],
-  templates: ['Invoice templates', 'template', ['color', 'font', 'header', 'footer']],
+  templates: ['Invoice templates', 'template', branding],
 }
 const labels = {
+  pan: 'PAN',
+  end: 'End date',
+  automatic: 'Issue automatically',
+  termsDays: 'Payment due in days',
+  parties: 'Business details order',
+  showBank: 'Show bank and UPI',
+  showContact: 'Show phone and email',
+  showSignature: 'Show signature',
   hsn: 'HSN / SAC',
   gstin: 'GSTIN',
   upi: 'UPI ID',
@@ -59,6 +113,12 @@ const types = {
   date: 'date',
   next: 'date',
   paused: 'checkbox',
+  end: 'date',
+  automatic: 'checkbox',
+  termsDays: 'number',
+  showBank: 'checkbox',
+  showContact: 'checkbox',
+  showSignature: 'checkbox',
   registered: 'checkbox',
   color: 'color',
   notes: 'area',
@@ -114,11 +174,23 @@ export default function Records() {
     : null
   const current = profile ? data.profile : data[k]?.find?.((x) => x.id === id)
   const [row, set] = useState({
+    type: 'Service',
     prefix: 'INV',
+    termsDays: 15,
+    presets: [],
+    showBank: true,
+    showContact: true,
+    showSignature: true,
+    parties: 'Default',
+    headerStyle: 'Default',
+    tableStyle: 'Default',
+    spacing: 'Standard',
+    logoPosition: 'Left',
+    signaturePosition: 'Right',
     template: 'Editorial',
     color: '#204c3b',
     font: 'Default',
-    currency: studio && k === 'products' ? state.currency : 'INR',
+    currency: studio && k === 'products' ? state.currency : data.profile.currency || 'INR',
     method: 'UPI',
     date: today(),
     next: today(),
@@ -128,6 +200,8 @@ export default function Records() {
     email: profile ? data.user.email : '',
     ...current,
   })
+  const [preset, labelPreset] = useState('')
+  const [category, chooseCategory] = useState('')
   const [error, fail] = useState(''),
     [busy, wait] = useState(false)
   const change = (v) => set((prev) => ({ ...prev, ...v })),
@@ -139,19 +213,7 @@ export default function Records() {
     return (
       <>
         <Title title="Settings" />
-        <section className="block">
-          <h2>Connections</h2>
-          {Object.entries(data.config).map(([k, v]) => (
-            <div className="bar line" key={k}>
-              {k.toUpperCase()}
-              <b>{v}</b>
-            </div>
-          ))}
-          <p>
-            Manual collection only. Verify all payment references with your bank. Mock email never
-            leaves this server.
-          </p>
-        </section>
+        <Mail />
         <section className="block">
           <h2>Workspace export</h2>
           <p>
@@ -178,6 +240,7 @@ export default function Records() {
   const rows = (data[k] instanceof Array ? data[k] : []).filter(
     (x) =>
       !!x.archived === archived &&
+      (!category || x.category === category) &&
       keys.some((key) =>
         String(x[key] ?? '')
           .toLowerCase()
@@ -189,6 +252,15 @@ export default function Records() {
   const directory = ['clients', 'products'].includes(k)
   const close = () => go(studio || '/' + k, { replace: true })
   async function persist(values) {
+    if (
+      k === 'recurring' &&
+      values.automatic &&
+      !values.paused &&
+      !confirm(
+        'Automatically issue on this schedule? Past dates will catch up while the server runs.',
+      )
+    )
+      return
     wait(true)
     fail('')
     try {
@@ -247,6 +319,81 @@ export default function Records() {
           ))}
         </div>
       )}
+      {k === 'templates' && (
+        <div className="stack">
+          <div className="row">
+            {row.presets.map(({ name, ...style }) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => {
+                  change(style)
+                  labelPreset(name)
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <div className="row">
+            <input
+              aria-label="Preset name"
+              placeholder="Preset name"
+              value={preset}
+              maxLength={80}
+              onChange={(e) => labelPreset(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={!preset.trim() || busy}
+              onClick={() => {
+                const newPreset = {
+                  name: preset.trim(),
+                  ...Object.fromEntries(['template', ...branding].map((key) => [key, row[key]])),
+                }
+                const presets = [...row.presets.filter((x) => x.name !== newPreset.name), newPreset]
+                if (presets.length > 12)
+                  return fail('Choose a saved name to replace one of the 12 presets.')
+                change({ presets })
+                persist({ ...data.profile, businessName: row.businessName, presets })
+              }}
+            >
+              Save preset
+            </button>
+            {row.presets.some((x) => x.name === preset) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const presets = row.presets.filter((x) => x.name !== preset)
+                  change({ presets })
+                  persist({ ...data.profile, presets })
+                  labelPreset('')
+                }}
+              >
+                Remove preset
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {k === 'recurring' && (
+        <>
+          <p>
+            Automatic issue creates locked invoices on the next date in{' '}
+            {data.mail?.timezone || 'Asia/Kolkata'}. Email delivery is{' '}
+            {data.mail?.autoRecurring ? data.config.email : 'off'}.
+          </p>
+          {current?.failure && <p role="alert">{current.failure}</p>}
+          {current &&
+            data.invoices
+              .filter((x) => x.schedule === id)
+              .map((x) => (
+                <Link key={x.id} to={'/invoices/' + x.id}>
+                  {x.created} · {x.id} · {x.status}
+                </Link>
+              ))}
+        </>
+      )}
       <div className="formgrid">
         {k === 'templates' &&
           !data.profile.businessName &&
@@ -258,10 +405,20 @@ export default function Records() {
             types[key],
             {
               choices: {
-                frequency: ['Monthly', 'Quarterly', 'Yearly'],
+                type: ['Product', 'Service'],
+                logoPosition: ['Left', 'Center', 'Right'],
+                signaturePosition: ['Left', 'Right'],
+                parties: ['Default', 'Seller first', 'Buyer first'],
+                tableStyle: ['Default', 'Rules', 'Solid', 'Tint'],
+                spacing: ['Compact', 'Standard', 'Airy'],
+                headerStyle: ['Default', 'Underlined', 'Band'],
+                frequency: ['Weekly', 'Monthly', 'Quarterly', 'Yearly'],
                 font: ['Default', 'Sans', 'Serif'],
-                source: data.invoices.filter(active).map((d) => d.id),
+                source: data.invoices
+                  .filter((x) => active(x) && (!x.credited || current?.source === x.id))
+                  .map((d) => d.id),
               }[key],
+              disabled: key === 'source' && !!current,
               required: [
                 'businessName',
                 'company',
@@ -319,6 +476,26 @@ export default function Records() {
             <p>As of {today()}</p>
           </div>
           <h3>{k === 'clients' ? 'Client statement' : 'Usage history'}</h3>
+          {k === 'clients' &&
+            [...new Set(history.filter(active).map((d) => d.currency))].map((c) => {
+              const docs = history.filter((d) => active(d) && d.currency === c)
+              return (
+                <div className="bar line" key={c}>
+                  Billed{' '}
+                  {money(
+                    docs.reduce((n, d) => n + d.total, 0),
+                    c,
+                  )}{' '}
+                  <b>
+                    Open{' '}
+                    {money(
+                      docs.reduce((n, d) => n + balance(d), 0),
+                      c,
+                    )}
+                  </b>
+                </div>
+              )
+            })}
           <Table
             headers={['Document', 'Type', 'Date', 'Status', 'Total', 'Open']}
             rows={history.map((d) => [
@@ -338,6 +515,50 @@ export default function Records() {
                 </p>
               )),
             )}
+          {k === 'clients' && history.some(active) && (
+            <>
+              {current.email && data.config.email !== 'Disabled' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (
+                      !confirm(
+                        'Queue a statement for ' +
+                          current.email +
+                          ' via ' +
+                          data.config.email +
+                          '?',
+                      )
+                    )
+                      return
+                    wait(true)
+                    try {
+                      await write('/clients/' + id + '/statement', { key: crypto.randomUUID() })
+                      tell('Statement queued')
+                    } catch (e) {
+                      fail(e.message)
+                    } finally {
+                      wait(false)
+                    }
+                  }}
+                >
+                  Email statement
+                </button>
+              )}
+              <details>
+                <summary>Communication history</summary>
+                {[
+                  ...history.flatMap((d) => d.deliveries),
+                  ...(data.statements || []).filter((j) => j.clientId === id),
+                ].map((j) => (
+                  <p key={j.key}>
+                    {j.time.slice(0, 10)} · {j.subject || j.kind} · {j.status}
+                  </p>
+                ))}
+              </details>
+            </>
+          )}
           {history.length > 0 && (
             <button type="button" onClick={() => window.print()}>
               Print statement
@@ -356,7 +577,7 @@ export default function Records() {
             first
               ? 'Only a business name is needed to save documents. You can explore first.'
               : k === 'templates'
-                ? 'Select the default for new documents. Check the full layout in Studio.'
+                ? 'Choose a layout and save a preset or make it your default.'
                 : 'These details are copied into new documents.'
           }
         >
@@ -366,7 +587,18 @@ export default function Records() {
             first && <Link to="/dashboard">Skip for now</Link>
           )}
         </Title>
-        {form}
+        <div className="split branding">
+          {form}
+          <div className="proof">
+            <div className="bar">
+              <h2>Live preview</h2>
+              <small>Sample · A4</small>
+            </div>
+            <React.Suspense fallback="Preparing sample…">
+              <Preview url="/branding/preview" body={{ ...row, presets: [] }} />
+            </React.Suspense>
+          </div>
+        </div>
       </>
     )
   async function generate(x) {
@@ -396,7 +628,7 @@ export default function Records() {
         title={title}
         sub={
           k === 'recurring'
-            ? 'Review schedules manually and start a draft. No automatic delivery.'
+            ? 'Choose manual drafts or automatic issue. Manage scheduled email in Settings.'
             : rows.length + (rows.length === 1 ? ' record' : ' records')
         }
       >
@@ -411,6 +643,18 @@ export default function Records() {
           value={query}
           onChange={(e) => search(e.target.value)}
         />
+        {['expenses', 'products'].includes(k) && (
+          <select
+            aria-label="Filter by category"
+            value={category}
+            onChange={(e) => chooseCategory(e.target.value)}
+          >
+            <option value="">All categories</option>
+            {[...new Set(data[k].map((x) => x.category).filter(Boolean))].map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        )}
         {directory && (
           <>
             <button onClick={() => archive(!archived)}>
@@ -441,6 +685,31 @@ export default function Records() {
           {rows.length ? 'Export CSV' : 'CSV template'}
         </button>
       </div>
+      {k === 'expenses' && rows.length > 0 && (
+        <section className="expense-summary">
+          {[...new Set(rows.map((x) => x.currency))].map((c) => {
+            const totals = new Map()
+            let sum = 0
+            for (const x of rows.filter((x) => x.currency === c)) {
+              sum += x.total
+              totals.set(x.category, (totals.get(x.category) || 0) + x.total)
+            }
+            return (
+              <div key={c}>
+                <h2>{money(sum, c)}</h2>
+                <div className="row">
+                  {Array.from(totals, ([key, n]) => (
+                    <span key={key}>
+                      {key} · {money(n, c)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          <Link to="/reports">View reports</Link>
+        </section>
+      )}
       {error && !id && <p role="alert">{error}</p>}
       <Table
         headers={
@@ -468,9 +737,9 @@ export default function Records() {
                 ? [x.date, x.vendor, money(x.total, x.currency)]
                 : [
                     x.next,
-                    x.frequency,
+                    (x.automatic ? 'Automatic · ' : '') + x.frequency,
                     x.paused ? (
-                      'Paused'
+                      x.failure || 'Paused'
                     ) : (
                       <button disabled={x.next > today()} onClick={() => generate(x)}>
                         Prepare draft
