@@ -28,3 +28,7 @@ Final local run on localhost:3000 and localhost:5000. Root and health 200, unaut
 ## Fix onboarding navigation and verify workspace controls before Phase II
 
 Reproduced profile redirect. Fixed skippable onboarding, return-to-draft paths, per-payment filtering, revoked portal state and statement print isolation. 374 click control run plus follow-up payment search test, 8/8 Node, existing Chromium flow and layout tests passed. Phase II plan: first transactional outbox, local SMTP tests and automatic recurrence; then partial credits, template rendering, UI, screenshots and release checks. Baseline entry 71.47 KB gzip. No real recipients or gateway integration.
+
+## Persist SMTP jobs and recurring issues with tax-aware credits and eight PDF layouts
+
+Captured real multipart messages over loopback SMTP. Tested temporary failure, backoff, competing ticks, interrupted handoffs, reminder suppression and payment acknowledgments. Verified 32 PDF files and 152 A4 pages. External transport remains opt-in.

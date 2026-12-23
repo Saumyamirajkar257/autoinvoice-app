@@ -17,15 +17,10 @@ const {
   name,
 } = require('./documents')
 const { check, today, balance, active } = require('../frontend/src/finance.mjs')
-const { dispatch } = require('./services/emailService')
+const worker = require('./worker')
+const mail = require('./services/emailService')
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 const pdf = async (d, p) => require('./services/pdfService').render(d, p)
-const mock = process.env.EMAIL_MODE !== 'smtp'
-const config = {
-  email: mock ? 'Mock' : 'SMTP',
-  gateway: require('./services/gateway').sandbox(process.env).label,
-  ai: 'Local rules',
-}
 router.post(
   '/auth/:mode',
   authLimiter,
@@ -87,6 +82,15 @@ function publicView(d) {
     ...doc
   } = d
   const { prefix, registered, businessType, ...business } = doc.business
+  if (business.showBank === false || !active(d) || balance(d) <= 0) {
+    delete business.bank
+    delete business.upi
+  }
+  if (business.showContact === false) {
+    delete business.email
+    delete business.phone
+  }
+  if (business.showSignature === false) delete business.signature
   return {
     ...doc,
     business,
@@ -139,8 +143,10 @@ router.post('/public/invoices/:token/:action', (req, res) => {
   const w = db.change(uid, 'Customer ' + action + ' · ' + d.id, (w) => {
     const current = lookup(w.invoices, d.id)
     check(current.link?.token === token && current.link.expires > Date.now(), 'Link expired.')
-    if (action === 'approve') approve(current)
-    else {
+    if (action === 'approve' || action === 'decline') {
+      approve(current)
+      if (action === 'decline') current.status = 'Declined'
+    } else {
       check(action === 'confirm-payment', 'Invalid action.')
       record(w, current, req.body, 'submit')
     }
@@ -153,7 +159,13 @@ router.use((req, res, next) => {
   req.write = (label, fn) => res.json(db.change(req.uid, label, fn))
   next()
 })
-router.get('/workspace', (req, res) => res.json({ ...db.get(req.uid), config, user: req.user }))
+router.get('/workspace', (req, res) =>
+  res.json({
+    ...db.get(req.uid),
+    config: { email: mail.mode(), ai: 'Local rules' },
+    user: req.user,
+  }),
+)
 router.get('/admin/overview', requireAdmin, (req, res) => res.json({ status: 'online' }))
 router.get('/profile', (req, res) => res.json(db.get(req.uid).profile))
 router.put('/profile', (req, res) =>
@@ -181,6 +193,40 @@ router.post('/recurring/:id/generate', (req, res) =>
     require('./schedules').generate(w, req.params.id, req.body.occurrence)
   }),
 )
+router.post(
+  '/branding/preview',
+  asyncRoute(async (req, res) => {
+    const branding = profile.parse({
+      ...req.body,
+      businessName: req.body.businessName || 'Your business',
+    })
+    const d = make(
+      { profile: branding, invoices: [], clients: [{ id: 'preview' }] },
+      {
+        clientId: 'preview',
+        client: 'Sample client',
+        address: 'Pune, Maharashtra',
+        currency: branding.currency,
+        number: 'SAMPLE-01',
+        template: branding.template,
+        created: today(),
+        due: today(),
+        place: branding.state,
+        terms: branding.terms,
+        items: ['Brand identity', 'Printed stationery'].map((description, i) => ({
+          description,
+          rate: i ? 500 : 12000,
+          quantity: i ? 4 : 1,
+          tax: branding.registered && branding.currency === 'INR' ? 18 : 0,
+        })),
+      },
+      null,
+      true,
+    )
+    d.status = 'Sample'
+    res.type('pdf').send(await pdf(d))
+  }),
+)
 router.get('/invoices', (req, res) => res.json(db.get(req.uid).invoices))
 router.post('/invoices', (req, res) =>
   req.write('Created document', (w) => {
@@ -192,11 +238,15 @@ router.post('/invoices', (req, res) =>
       )
     const d = make(w, req.body, null, req.body.issue === true)
     if (key) d.requestKey = key
+    worker.onIssue(w, d)
   }),
 )
 router.put('/invoices/:id', (req, res) =>
   req.write('Revised ' + req.params.id, (w) =>
-    make(w, req.body, lookup(w.invoices, req.params.id), req.body.issue === true),
+    worker.onIssue(
+      w,
+      make(w, req.body, lookup(w.invoices, req.params.id), req.body.issue === true),
+    ),
   ),
 )
 router.post(
@@ -213,51 +263,44 @@ router.get(
     download(res, lookup(db.get(req.uid).invoices, req.params.id), req.query.receipt),
   ),
 )
-router.post(
-  '/invoices/:id/send',
-  emailLimiter,
-  asyncRoute(async (req, res) => {
-    const id = req.params.id
-    const kind = z.enum(['Document', 'Reminder', 'Receipt']).parse(req.body.kind)
-    const key = z.uuid().parse(req.body.key)
-    const w = db.change(req.uid, 'Queued ' + kind + ' · ' + id, (w) => {
-      const d = lookup(w.invoices, id)
-      check(
-        !['Draft', 'Cancelled'].includes(d.status) && d.clientEmail,
-        'Check recipient and issue first.',
-      )
-      check(kind !== 'Reminder' || (active(d) && balance(d) > 0), 'No outstanding balance.')
-      check(
-        !d.deliveries.some((x) => x.key === key || x.status === 'Queued'),
-        'Delivery already requested.',
-      )
-      if (kind === 'Receipt')
-        check(lookup(d.payments, req.body.receipt).status === 'Verified', 'Verify payment first.')
-      d.deliveries.unshift({ kind, key, time: new Date().toISOString(), status: 'Queued' })
-    })
-    const d = lookup(w.invoices, id)
-    let status = 'Failed'
-    try {
-      const p = kind === 'Receipt' ? lookup(d.payments, req.body.receipt) : null
-      const content = await pdf(d, p)
-      status = await dispatch(
-        d.clientEmail,
-        kind + ' · ' + id,
-        z.string().max(2000).parse(req.body.message),
-        { filename: id + '.pdf', content },
-      )
-    } catch {
-      console.error('Delivery failed')
-    }
-    req.write(status + ' · ' + id, (w) => {
-      const current = lookup(w.invoices, id)
-      current.deliveries.find((x) => x.key === key).status = status
-      if (status !== 'Failed' && kind === 'Reminder') delete current.remindOn
-      if (status === 'Sent' && kind === 'Document' && current.status === 'Issued')
-        current.status = 'Sent'
-    })
+router.put('/mail', (req, res) =>
+  req.write('Updated email settings', (w) => {
+    w.mail = worker.preferences.parse(req.body)
+    check(
+      mail.mode() !== 'Disabled' || !Object.values(w.mail).includes(true),
+      'Configure the email server first.',
+    )
   }),
 )
+router.post(
+  '/mail/test',
+  emailLimiter,
+  asyncRoute(async (req, res) => {
+    try {
+      await mail.verify()
+      res.json({ mode: mail.mode() })
+    } catch {
+      res.status(422).json({ error: 'Connection failed. Check server configuration.' })
+    }
+  }),
+)
+router.post('/mail/:id/retry', emailLimiter, (req, res) =>
+  req.write('Requested manual retry', (w) => worker.retry(w, req.params.id)),
+)
+router.post('/clients/:id/statement', emailLimiter, (req, res) =>
+  req.write('Requested client statement', (w) =>
+    worker.statement(w, req.params.id, z.uuid().parse(req.body.key)),
+  ),
+)
+router.post('/invoices/:id/send', emailLimiter, (req, res) => {
+  const kind = z.enum(['Document', 'Reminder', 'Receipt']).parse(req.body.kind)
+  req.write('Queued ' + kind + ' · ' + req.params.id, (w) =>
+    worker.queue(lookup(w.invoices, req.params.id), kind, z.uuid().parse(req.body.key), {
+      message: z.string().trim().max(2000).default('').parse(req.body.message),
+      receipt: kind === 'Receipt' ? z.uuid().parse(req.body.receipt) : undefined,
+    }),
+  )
+})
 router.post('/invoices/:id/:action', (req, res) => {
   const { id, action } = req.params
   req.write(action + ' · ' + id, (w) => {
@@ -276,14 +319,14 @@ router.post('/invoices/:id/:action', (req, res) => {
       case 'convert':
         return convert(w, d)
       case 'credit':
-        return credit(w, d, req.body.reason)
+        return credit(w, d, req.body.reason, req.body.lines)
       case 'cancel':
         check(
           ['Issued', 'Sent', 'Draft'].includes(d.status) &&
             !d.payments.length &&
             !d.converted &&
             d.kind !== 'Credit note' &&
-            !d.deliveries.some((x) => x.status === 'Queued'),
+            !d.deliveries.some((x) => x.status === 'Sending'),
           'Cannot cancel this document.',
         )
         d.status = 'Cancelled'
@@ -293,7 +336,14 @@ router.post('/invoices/:id/:action', (req, res) => {
       case 'refund':
       case 'verify':
       case 'reject':
-        return record(w, d, req.body, action)
+        record(w, d, req.body, action)
+        if (action === 'verify' || action === 'record-payment')
+          worker.onPayment(
+            w,
+            d,
+            action === 'verify' ? lookup(d.payments, req.body.id) : d.payments[0],
+          )
+        return
       default:
         check(false, 'Unsupported operation.')
     }

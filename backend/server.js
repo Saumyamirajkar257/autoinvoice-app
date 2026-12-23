@@ -134,7 +134,8 @@ app.use((err, req, res, next) => {
 module.exports = app
 if (require.main === module)
   app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
-    const mode = process.env.EMAIL_MODE === 'smtp' ? 'SMTP' : 'mock'
+    const mode = require('./services/emailService').mode()
+    require('./worker').start()
     console.log('AutoInvoice API listening on port', PORT)
     console.log('Email transport', mode)
   })

@@ -6,6 +6,8 @@ export const templates = [
   'Modern Ledger',
   'Classic Business',
   'Executive',
+  'Precision',
+  'Atelier',
 ]
 export const today = (date = new Date()) =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(date)
@@ -112,3 +114,74 @@ export const active = (d) => d.kind === 'Invoice' && !['Draft', 'Cancelled'].inc
 export const status = (d) =>
   active(d) && balance(d) > 0 && d.due && d.due < today() ? 'Overdue' : d.status
 export const gstPattern = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
+export function decimalString(n, c) {
+  const digits = currencies[c]
+  const v = String(Math.abs(n)).padStart(digits + 1, '0')
+  return (n < 0 ? '-' : '') + (digits ? v.slice(0, -digits) + '.' + v.slice(-digits) : v)
+}
+// Refund proportional GST cumulatively so repeated credits cannot lose a minor unit.
+export function creditAmounts(d, notes, lines) {
+  const prior = notes.filter((x) => x.kind === 'Credit note' && x.source === d.id)
+  check(
+    active(d) && balance(d) > 0 && !d.payments.some((p) => p.status === 'Pending'),
+    'Resolve pending payments or check the balance.',
+  )
+  check(!lines || lines.length === d.items.length, 'Check the number of credit lines.')
+  const items = []
+  let tax = 0,
+    taxable = 0,
+    exempt = 0
+  d.items.forEach((i, index) => {
+    const previously = prior.reduce(
+      (n, x) => n + (x.items.find((a) => a.sourceIndex === index)?.total || 0),
+      0,
+    )
+    const remaining = i.total - previously
+    const amount = lines ? safe(minor(lines[index] || '0', currencies[d.currency])) : remaining
+    check(amount <= remaining, 'Credit exceeds line ' + (index + 1) + ' balance.')
+    if (!amount) return
+    const share = (n) => safe(round(BigInt(n) * BigInt(i.taxMinor), BigInt(i.total)))
+    const taxMinor = share(previously + amount) - share(previously)
+    const value = amount - taxMinor
+    tax += taxMinor
+    if (i.treatment && i.treatment !== 'Taxable') exempt += value
+    else taxable += value
+    items.push({
+      ...i,
+      sourceIndex: index,
+      quantity: 1,
+      unit: 'adjustment',
+      rate: decimalString(value, d.currency),
+      discount: 0,
+      gross: value,
+      rebate: 0,
+      value,
+      taxMinor,
+      total: amount,
+    })
+  })
+  const subtotal = taxable + exempt
+  const total = subtotal + tax + d.adjustment
+  check(!d.adjustment || total === d.total, 'Rounded invoices require full credit.')
+  check(
+    total > 0 && total <= balance(d),
+    'Credit must be positive and within the outstanding amount.',
+  )
+  const prev = prior.reduce((n, x) => n + x.taxMinor, 0)
+  const intra = d.gstType === 'intra'
+  const cgst = intra ? Math.floor((prev + tax) / 2) - Math.floor(prev / 2) : 0
+  return {
+    items,
+    subtotal,
+    discountMinor: 0,
+    discount: 0,
+    inclusive: false,
+    taxable,
+    exempt,
+    taxMinor: tax,
+    total,
+    cgst,
+    sgst: intra ? tax - cgst : 0,
+    igst: intra ? 0 : tax,
+  }
+}

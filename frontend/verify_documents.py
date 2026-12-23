@@ -15,7 +15,7 @@ for theme in ['light','dark']:
   shots=sorted((tmp/'screens').glob(f'{theme}{width}*.png'))
   if shots:sheet(shots,f'{theme}{width}',380 if width==1440 else 180,260 if width==1440 else 444)
 files=sorted((tmp/'pdfs').glob('*.pdf'))
-assert len(files)==24
+assert len(files)==32
 pages=0
 samples=[]
 for file in files:

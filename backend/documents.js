@@ -2,6 +2,7 @@ const { z } = require('zod')
 const { randomUUID } = require('node:crypto')
 const {
   calculate,
+  creditAmounts,
   templates,
   currencies,
   gstPattern,
@@ -43,9 +44,37 @@ const picture = z
   .regex(/^(data:image\/png;base64,[A-Za-z0-9+/=]+)?$/)
   .refine(validPng, 'Use a valid PNG under 190 KB and 1500 pixels per side.')
   .default('')
+const pan = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^([A-Z]{5}[0-9]{4}[A-Z])?$/, 'Enter a valid PAN format.')
+  .default('')
+const style = {
+  template: z.enum(templates).default('Editorial'),
+  color: z
+    .string()
+    .regex(/^#[a-f0-9]{6}$/i)
+    .default('#204c3b'),
+  header: str,
+  footer: str,
+  font: z.enum(['Default', 'Sans', 'Serif']).default('Default'),
+  logoPosition: z.enum(['Left', 'Center', 'Right']).default('Left'),
+  signaturePosition: z.enum(['Left', 'Right']).default('Right'),
+  tableStyle: z.enum(['Default', 'Rules', 'Solid', 'Tint']).default('Default'),
+  spacing: z.enum(['Compact', 'Standard', 'Airy']).default('Standard'),
+  parties: z.enum(['Default', 'Seller first', 'Buyer first']).default('Default'),
+  headerStyle: z.enum(['Default', 'Underlined', 'Band']).default('Default'),
+  showBank: z.boolean().default(true),
+  showContact: z.boolean().default(true),
+  showSignature: z.boolean().default(true),
+}
 const profile = z
   .object({
     businessName: name,
+    pan,
+    currency,
+    termsDays: z.coerce.number().int().min(0).max(365).default(15),
     email,
     address: str,
     phone: str,
@@ -64,15 +93,12 @@ const profile = z
       .string()
       .regex(/^[A-Z0-9-]{1,6}$/)
       .default('INV'),
-    template: z.enum(templates).default('Editorial'),
-    color: z
-      .string()
-      .regex(/^#[a-f0-9]{6}$/i)
-      .default('#204c3b'),
-    header: str,
-    footer: str,
     terms: str,
-    font: z.enum(['Default', 'Sans', 'Serif']).default('Default'),
+    ...style,
+    presets: z
+      .array(z.object({ name, ...style }))
+      .max(12)
+      .default([]),
   })
   .refine((p) => !p.registered || (p.gstin && p.gstin.startsWith(p.state) && p.state), {
     message: 'Registered businesses need a GSTIN matching their state.',
@@ -88,6 +114,7 @@ const item = {
 const schemas = {
   clients: z.object({
     company: name,
+    pan,
     email,
     contact: str,
     phone: str,
@@ -101,6 +128,7 @@ const schemas = {
   products: z.object({
     ...item,
     sku: str,
+    type: z.enum(['Product', 'Service']).default('Service'),
     category: str,
     currency,
     archived: z.boolean().default(false),
@@ -120,7 +148,9 @@ const schemas = {
   recurring: z.object({
     source: name,
     next: date,
-    frequency: z.enum(['Monthly', 'Quarterly', 'Yearly']),
+    frequency: z.enum(['Weekly', 'Monthly', 'Quarterly', 'Yearly']),
+    end: date.or(z.literal('')).default(''),
+    automatic: z.boolean().default(false),
     paused: z.boolean().default(false),
   }),
 }
@@ -147,6 +177,7 @@ const document = z.object({
   currency,
   inclusive: z.boolean().default(false),
   roundOff: z.boolean().default(false),
+  instructions: str,
   items: z
     .array(z.object({ ...item, ...discount, quantity: decimal, productId: str }))
     .min(1)
@@ -197,8 +228,22 @@ function saveRecord(w, key, data, id) {
       'Matching expense already recorded.',
     )
   }
-  if (key === 'recurring')
-    check(active(lookup(w.invoices, row.source)), 'Choose an issued invoice.')
+  if (key === 'recurring') {
+    const source = lookup(w.invoices, row.source)
+    check(active(source) && source.status !== 'Credited', 'Choose a valid invoice.')
+    check(!row.end || row.end >= row.next || row.paused, 'End date precedes the next issue date.')
+    check(
+      !match.some((r) => r.source === row.source && !r.paused && !row.paused),
+      'This invoice already has an active schedule.',
+    )
+    check(!old || old.source === row.source, 'Schedule source cannot be changed.')
+    check(
+      !old ||
+        !w.invoices.some((x) => x.schedule === old.id && x.created >= row.next && !row.paused),
+      'Choose a date after the previous occurrence.',
+    )
+    if (old) delete old.failure
+  }
   if (old && key === 'recurring' && row.next !== old.next) delete old.anchor
   if (old) Object.assign(old, row)
   else w[key].unshift(row)
@@ -211,7 +256,7 @@ function number(w, prefix, created) {
   return stem + String(i).padStart(4, '0')
 }
 function make(w, data, old, issue = false) {
-  const p = profile.parse(w.profile)
+  const { presets, ...p } = profile.parse(w.profile)
   const fields = document.parse(data)
   const c = lookup(w.clients, fields.clientId)
   check(
@@ -276,18 +321,13 @@ function convert(w, d) {
   d.converted = next.id
   next.source = d.id
 }
-function credit(w, d, reason) {
-  check(
-    active(d) &&
-      balance(d) === d.total &&
-      d.total > 0 &&
-      !d.payments.some((p) => p.status === 'Pending'),
-    'Only fully unpaid invoices can be credited. Resolve pending payments first.',
-  )
+function credit(w, d, reason, lines) {
+  const totals = creditAmounts(d, w.invoices, z.array(decimal).max(200).optional().parse(lines))
   const id = number(w, 'CN', today())
-  const { link, remindOn, ...original } = d
+  const { link, remindOn, requestKey, schedule, ...original } = d
   w.invoices.unshift({
     ...original,
+    ...totals,
     number: id,
     id,
     source: d.id,
@@ -295,23 +335,32 @@ function credit(w, d, reason) {
     status: 'Issued',
     notes: name.parse(reason),
     created: today(),
+    updated: new Date().toISOString(),
     due: '',
+    instructions: '',
+    terms: '',
     payments: [],
+    paid: 0,
+    credited: 0,
     deliveries: [],
     history: [],
   })
-  d.credited = d.total
-  d.status = 'Credited'
-  delete d.link
+  d.credited += totals.total
+  d.status = balance(d) ? 'Partially credited' : 'Credited'
+  if (!balance(d)) {
+    delete d.link
+    delete d.remindOn
+  }
 }
 const payment = z.object({
+  notes: str,
   reference: z.string().trim().min(3).max(80),
   amount: decimal,
   date,
   method: z.enum(['Cash', 'Bank transfer', 'UPI', 'Cheque', 'Other']),
 })
 function record(w, d, body, action) {
-  check(active(d) && !d.credited, 'Invoice is not open.')
+  check(active(d) && d.credited < d.total, 'Invoice is not open.')
   const pending = action === 'submit'
   const refund = action === 'refund'
   let p
@@ -346,7 +395,13 @@ function record(w, d, body, action) {
   p.reviewed = new Date().toISOString()
   d.paid += refund ? -p.amount : p.amount
   p.remaining = balance(d)
-  d.status = !balance(d) ? 'Paid' : d.paid ? 'Partially paid' : 'Issued'
+  d.status = !balance(d)
+    ? 'Paid'
+    : d.paid
+      ? 'Partially paid'
+      : d.credited
+        ? 'Partially credited'
+        : 'Issued'
 }
 module.exports = {
   make,

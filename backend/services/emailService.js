@@ -1,74 +1,77 @@
 const nodemailer = require('nodemailer')
-
-/**
- * AutoInvoice Backend Email Service
- * Sends transactional emails through configurable SMTP/provider.
- *
- * Supports: Resend, SendGrid, Gmail SMTP, or any SMTP provider
- * via environment variables.
- */
-
-// Create reusable transporter based on environment config
-function createTransporter() {
-  const provider = (process.env.EMAIL_PROVIDER || 'smtp').toLowerCase()
-
-  if (provider === 'resend') {
-    return nodemailer.createTransport({
-      host: 'smtp.resend.com',
-      port: 465,
-      secure: true,
-      auth: {
-        user: 'resend',
-        pass: process.env.EMAIL_API_KEY,
-      },
-    })
+const { z } = require('zod')
+const { check } = require('../../frontend/src/finance.mjs')
+const valid = (x) => z.email().safeParse(x).success
+const capture = process.env.EMAIL_MODE === 'capture'
+function settings() {
+  const env = process.env
+  if (capture && env.TEST_SMTP_PORT)
+    return { host: '127.0.0.1', port: Number(env.TEST_SMTP_PORT), secure: false, ignoreTLS: true }
+  if (env.EMAIL_MODE !== 'smtp' || !valid(env.EMAIL_FROM)) return
+  const config = {
+    gmail: ['smtp.gmail.com', 465, env.EMAIL_FROM, env.EMAIL_APP_PASSWORD],
+    resend: ['smtp.resend.com', 465, 'resend', env.EMAIL_API_KEY],
+    sendgrid: ['smtp.sendgrid.net', 587, 'apikey', env.EMAIL_API_KEY],
+    smtp: [env.SMTP_HOST, Number(env.SMTP_PORT || 587), env.SMTP_USER, env.SMTP_PASS],
+  }[env.EMAIL_PROVIDER || 'smtp']
+  if (!Array.isArray(config) || config.some((x) => !x)) return
+  const [host, port, user, pass] = config
+  return {
+    host,
+    port,
+    secure: port === 465 || env.SMTP_SECURE === 'true',
+    requireTLS: true,
+    auth: { user, pass },
   }
-
-  if (provider === 'sendgrid') {
-    return nodemailer.createTransport({
-      host: 'smtp.sendgrid.net',
-      port: 587,
-      secure: false,
-      auth: {
-        user: 'apikey',
-        pass: process.env.EMAIL_API_KEY,
-      },
-    })
-  }
-
-  if (provider === 'gmail') {
-    return nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.EMAIL_FROM,
-        pass: process.env.EMAIL_APP_PASSWORD,
-      },
-    })
-  }
-
-  // Default: generic SMTP
+}
+function mode() {
+  return !settings() ? 'Disabled' : capture ? 'Local capture' : 'SMTP'
+}
+function transport() {
+  const config = settings()
+  check(config, 'Email is disabled. Configure the server first.')
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    port: Number(process.env.SMTP_PORT) || 587,
-    secure: process.env.SMTP_SECURE === 'true',
-    auth: {
-      user: process.env.SMTP_USER || process.env.EMAIL_FROM,
-      pass: process.env.SMTP_PASS || process.env.EMAIL_API_KEY,
-    },
+    ...config,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 30000,
+    disableFileAccess: true,
+    disableUrlAccess: true,
   })
 }
-async function dispatch(to, subject, text, attachment) {
-  const transport =
-    process.env.EMAIL_MODE !== 'smtp'
-      ? nodemailer.createTransport({ jsonTransport: true })
-      : createTransporter()
-  await transport.sendMail({
-    from: process.env.EMAIL_FROM || 'demo@example.invalid',
-    to,
-    subject,
+const escape = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+async function dispatch(job, business, prefs, text, attachment) {
+  const from = capture ? 'billing@example.invalid' : process.env.EMAIL_FROM
+  check(valid(job.to), 'Missing recipient.')
+  const brand = prefs.sender || business.businessName
+  const color = /^#[0-9a-f]{6}$/i.test(business.color) ? business.color : '#153e35'
+  const result = await transport().sendMail({
+    from: { name: brand, address: from },
+    to: job.to,
+    replyTo: prefs.replyTo || undefined,
+    messageId: '<' + job.id + '@' + from.split('@')[1] + '>',
+    subject: job.subject,
     text,
+    html:
+      '<div style="font:16px/1.6 Arial;color:#202824;max-width:600px;margin:auto;border-top:5px solid ' +
+      color +
+      '"><h2 style="font-family:Georgia">' +
+      escape(brand) +
+      '</h2><h3>' +
+      escape(job.subject) +
+      '</h3><p>' +
+      escape(text).replaceAll('\n', '<br>') +
+      '</p><hr><small>Attached PDF · ' +
+      escape(attachment.filename) +
+      '</small></div>',
     attachments: [attachment],
   })
-  return process.env.EMAIL_MODE !== 'smtp' ? 'Mock sent' : 'Sent'
+  if (!result.accepted?.length) throw Error('Recipient rejected')
+  return { status: capture ? 'Captured locally' : 'Provider accepted', messageId: result.messageId }
 }
-module.exports = { dispatch }
+module.exports = { mode, dispatch, verify: () => transport().verify() }

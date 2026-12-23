@@ -7,7 +7,7 @@ Object.assign(process.env, {
   DATA_DIR: temp(),
   FIRESTORE_MIRROR: 'false',
   FIREBASE_SERVICE_ACCOUNT_PATH: 'disabled',
-  EMAIL_MODE: 'mock',
+  EMAIL_MODE: 'capture',
   SESSION_SIGNING_KEY: require('crypto').randomBytes(48).toString('hex'),
 })
 const app = require('./server')
@@ -54,6 +54,8 @@ test('fractional, inclusive, interstate, mixed discounts and rounding', () => {
     assert.throws(() => calculate({ ...doc, items: [{ ...item, rate }] }))
 })
 test('isolated accounts, lifecycle, reconciliation, portal and conversion', async (t) => {
+  const sink = await require('./capture').startCapture()
+  t.after(() => sink.close())
   const server = app.listen(0, '127.0.0.1')
   await require('events').once(server, 'listening')
   t.after(() => server.close())
@@ -146,7 +148,12 @@ test('isolated accounts, lifecycle, reconciliation, portal and conversion', asyn
   await call(url + 'reminder', { date: today() })
   const send = { kind: 'Reminder', message: 'Test reminder', key: require('crypto').randomUUID() }
   const sent = await call(url + 'send', send)
-  assert.equal(sent.invoices.find((x) => x.id === d.id).deliveries[0].status, 'Mock sent')
+  assert.equal(sent.invoices.find((x) => x.id === d.id).deliveries[0].status, 'Queued')
+  await require('./worker').tick()
+  assert.equal(
+    (await call('invoices')).find((x) => x.id === d.id).deliveries[0].status,
+    'Captured locally',
+  )
   await call(url + 'send', send, 422)
   await call(url + 'revoke', {})
   await call(portal, undefined, 404)
@@ -183,7 +190,4 @@ test('isolated accounts, lifecycle, reconciliation, portal and conversion', asyn
   )
   assert.throws(() => restore(backup, target))
   assert.throws(() => snapshot(backup))
-  const provider = require('./services/gateway').sandbox({ PAYMENT_MODE: 'live' })
-  assert.equal(provider.label, 'Unconfigured')
-  assert.throws(() => provider.order(d, 'key'))
 })

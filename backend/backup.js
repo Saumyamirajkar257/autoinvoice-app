@@ -21,6 +21,13 @@ function restore(source, target) {
       Array.isArray(w.invoices) && Array.isArray(w.clients) && Array.isArray(w.expenses),
       'Missing records.',
     )
+    for (const r of w.recurring || []) r.automatic = false
+    if (w.mail)
+      for (const k of Object.keys(w.mail)) if (typeof w.mail[k] === 'boolean') w.mail[k] = false
+    for (const j of [...(w.statements || []), ...w.invoices.flatMap((d) => d.deliveries || [])]) {
+      if (['Sending', 'Retry scheduled', 'Queued'].includes(j.status)) j.status = 'Skipped'
+      delete j.claim
+    }
     for (const d of w.invoices) {
       const net = d.payments.reduce(
         (sum, p) =>
