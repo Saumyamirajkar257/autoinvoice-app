@@ -65,14 +65,17 @@ export function PaymentForm({ doc, submit, busy, label }) {
   )
 }
 function CreditForm({ d, data, submit, busy }) {
-  const [lines, set] = useState(() =>
-    d.items.map((item, index) => {
+  const [lines, set] = useState(() => {
+    let remainingBudget = balance(d)
+    return d.items.map((item, index) => {
       const used = data.invoices
         .filter((x) => x.kind === 'Credit note' && x.source === d.id)
         .reduce((n, x) => n + (x.items.find((a) => a.sourceIndex === index)?.total || 0), 0)
-      return decimalString(item.total - used, d.currency)
-    }),
-  )
+      const amount = Math.max(0, Math.min(item.total - used, remainingBudget))
+      remainingBudget -= amount
+      return decimalString(amount, d.currency)
+    })
+  })
   const [reason, note] = useState('')
   let totals, error
   try {

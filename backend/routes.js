@@ -235,7 +235,7 @@ router.post(
   }),
 )
 router.get('/invoices', (req, res) => res.json(db.get(req.uid).invoices))
-router.post('/invoices', (req, res) =>
+router.post('/invoices', (req, res) => {
   req.write('Created document', (w) => {
     const key = z.uuid().optional().parse(req.body.requestKey)
     if (key)
@@ -246,16 +246,18 @@ router.post('/invoices', (req, res) =>
     const d = make(w, req.body, null, req.body.issue === true)
     if (key) d.requestKey = key
     worker.onIssue(w, d)
-  }),
-)
-router.put('/invoices/:id', (req, res) =>
+  })
+  if (req.body.issue === true) worker.kick()
+})
+router.put('/invoices/:id', (req, res) => {
   req.write('Revised ' + req.params.id, (w) =>
     worker.onIssue(
       w,
       make(w, req.body, lookup(w.invoices, req.params.id), req.body.issue === true),
     ),
-  ),
-)
+  )
+  if (req.body.issue === true) worker.kick()
+})
 router.post(
   '/preview',
   asyncRoute(async (req, res) => {
@@ -270,15 +272,16 @@ router.get(
     download(res, lookup(db.get(req.uid).invoices, req.params.id), req.query.receipt),
   ),
 )
-router.put('/mail', (req, res) =>
+router.put('/mail', (req, res) => {
   req.write('Updated email settings', (w) => {
     w.mail = worker.preferences.parse(req.body)
     check(
       mail.mode() !== 'Disabled' || !Object.values(w.mail).includes(true),
       'Configure the email server first.',
     )
-  }),
-)
+  })
+  worker.kick()
+})
 router.post(
   '/mail/test',
   emailLimiter,
@@ -291,14 +294,16 @@ router.post(
     }
   }),
 )
-router.post('/mail/:id/retry', emailLimiter, (req, res) =>
-  req.write('Requested manual retry', (w) => worker.retry(w, req.params.id)),
-)
-router.post('/clients/:id/statement', emailLimiter, (req, res) =>
+router.post('/mail/:id/retry', emailLimiter, (req, res) => {
+  req.write('Requested manual retry', (w) => worker.retry(w, req.params.id))
+  worker.kick()
+})
+router.post('/clients/:id/statement', emailLimiter, (req, res) => {
   req.write('Requested client statement', (w) =>
     worker.statement(w, req.params.id, z.uuid().parse(req.body.key)),
-  ),
-)
+  )
+  worker.kick()
+})
 router.post('/invoices/:id/send', emailLimiter, (req, res) => {
   const kind = z.enum(['Document', 'Reminder', 'Receipt']).parse(req.body.kind)
   req.write('Queued ' + kind + ' · ' + req.params.id, (w) =>
@@ -307,6 +312,7 @@ router.post('/invoices/:id/send', emailLimiter, (req, res) => {
       receipt: kind === 'Receipt' ? z.uuid().parse(req.body.receipt) : undefined,
     }),
   )
+  worker.kick()
 })
 router.post('/invoices/:id/:action', (req, res) => {
   const { id, action } = req.params
@@ -355,5 +361,6 @@ router.post('/invoices/:id/:action', (req, res) => {
         check(false, 'Unsupported operation.')
     }
   })
+  if (action === 'verify' || action === 'record-payment') worker.kick()
 })
 module.exports = router

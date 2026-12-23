@@ -37,6 +37,7 @@ export default function Preview({ url = '/preview', body }) {
           if (abort.signal.aborted) return
           total(pdf.numPages)
           const c = canvas.current
+          if (!c) return
           c.width = tmp.width
           c.height = tmp.height
           c.getContext('2d').drawImage(tmp, 0, 0)

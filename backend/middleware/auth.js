@@ -13,31 +13,47 @@ if (JWT_SECRET.length < 32) throw new Error('Set a longer SESSION_SIGNING_KEY')
 // Initialize Firebase Admin SDK safely
 let app = null
 let firestore = null
+let hasServiceAccount = false
 const apps = admin.getApps ? admin.getApps() : admin.apps || []
 
 if (!apps.length) {
   const serviceAccountPath =
     process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS
-  if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
+  if (serviceAccountPath && serviceAccountPath !== 'disabled' && fs.existsSync(serviceAccountPath)) {
     try {
       const serviceAccount = require(path.resolve(serviceAccountPath))
       app = admin.initializeApp({
         credential: admin.cert(serviceAccount),
         projectId: serviceAccount.project_id,
       })
+      hasServiceAccount = true
       const { getFirestore } = require('firebase-admin/firestore')
       firestore = getFirestore(app)
       console.log('🔥 Firebase Admin & Firestore initialized successfully')
     } catch (e) {
       console.warn('Firebase service account initialization failed.')
     }
+  } else if (serviceAccountPath !== 'disabled' && process.env.FIREBASE_PROJECT_ID) {
+    app = admin.initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID })
+    console.log(
+      'Firebase Auth token verification enabled for project',
+      process.env.FIREBASE_PROJECT_ID,
+    )
   }
 } else {
   app = apps[0]
-  try {
-    const { getFirestore } = require('firebase-admin/firestore')
-    firestore = getFirestore(app)
-  } catch (e) {}
+  hasServiceAccount = Boolean(
+    (process.env.FIREBASE_SERVICE_ACCOUNT_PATH &&
+      process.env.FIREBASE_SERVICE_ACCOUNT_PATH !== 'disabled' &&
+      fs.existsSync(process.env.FIREBASE_SERVICE_ACCOUNT_PATH)) ||
+      process.env.GOOGLE_APPLICATION_CREDENTIALS,
+  )
+  if (hasServiceAccount) {
+    try {
+      const { getFirestore } = require('firebase-admin/firestore')
+      firestore = getFirestore(app)
+    } catch (e) {}
+  }
 }
 
 /**
@@ -85,7 +101,7 @@ async function requireAuth(req, res, next) {
     try {
       const decodedToken = await require('firebase-admin/auth')
         .getAuth(app)
-        .verifyIdToken(token, true)
+        .verifyIdToken(token, hasServiceAccount)
       req.user = {
         uid: 'firebase:' + decodedToken.uid,
         email: decodedToken.email,
@@ -138,7 +154,7 @@ async function optionalAuth(req, res, next) {
       try {
         const decodedToken = await require('firebase-admin/auth')
           .getAuth(app)
-          .verifyIdToken(token, true)
+          .verifyIdToken(token, hasServiceAccount)
         req.user = {
           uid: 'firebase:' + decodedToken.uid,
           email: decodedToken.email,

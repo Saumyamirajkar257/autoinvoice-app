@@ -380,8 +380,15 @@ export default function Records() {
         <>
           <p>
             Automatic issue creates locked invoices on the next date in{' '}
-            {data.mail?.timezone || 'Asia/Kolkata'}. Email delivery is{' '}
-            {data.mail?.autoRecurring ? data.config.email : 'off'}.
+            {data.mail?.timezone || 'Asia/Kolkata'}. Recurring email delivery is{' '}
+            {data.mail?.autoRecurring ? (
+              data.config.email
+            ) : (
+              <>
+                off (<Link to="/settings">enable in Settings</Link>)
+              </>
+            )}
+            .
           </p>
           {current?.failure && <p role="alert">{current.failure}</p>}
           {current &&

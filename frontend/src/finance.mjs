@@ -29,8 +29,9 @@ export function safe(n) {
   return Number(n)
 }
 export function money(n, c = 'INR') {
+  const value = n ? n : 0
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: c }).format(
-    n / 10 ** currencies[c],
+    value / 10 ** currencies[c],
   )
 }
 function percent(n) {

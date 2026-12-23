@@ -26,18 +26,61 @@ export function save(file, name) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
-export async function google() {
-  const { initializeApp } = await import('firebase/app')
-  const { getAuth, GoogleAuthProvider, signInWithPopup, setPersistence, inMemoryPersistence } =
-    await import('firebase/auth')
-  const auth = getAuth(
-    initializeApp({
-      apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-      projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-      appId: import.meta.env.VITE_FIREBASE_APP_ID,
-    }),
-  )
+export const socialEnabled = Boolean(
+  import.meta.env.VITE_FIREBASE_API_KEY &&
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN &&
+    import.meta.env.VITE_FIREBASE_PROJECT_ID &&
+    import.meta.env.VITE_FIREBASE_APP_ID,
+)
+async function socialLogin(providerName) {
+  if (!socialEnabled) {
+    const label = providerName === 'apple' ? 'Apple' : 'Google'
+    throw Error(
+      label +
+        ' sign-in needs Firebase setup first. Add the VITE_FIREBASE_* keys to frontend/.env and enable ' +
+        label +
+        ' in Firebase Authentication.',
+    )
+  }
+  const { initializeApp, getApps, getApp } = await import('firebase/app')
+  const {
+    getAuth,
+    GoogleAuthProvider,
+    OAuthProvider,
+    signInWithPopup,
+    setPersistence,
+    inMemoryPersistence,
+  } = await import('firebase/auth')
+  const app = getApps().length
+    ? getApp()
+    : initializeApp({
+        apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+        authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+        projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+        appId: import.meta.env.VITE_FIREBASE_APP_ID,
+      })
+  const auth = getAuth(app)
   await setPersistence(auth, inMemoryPersistence)
-  return (await signInWithPopup(auth, new GoogleAuthProvider())).user.getIdToken()
+  const provider =
+    providerName === 'apple'
+      ? (() => {
+          const p = new OAuthProvider('apple.com')
+          p.addScope('email')
+          p.addScope('name')
+          return p
+        })()
+      : new GoogleAuthProvider()
+  try {
+    return await (await signInWithPopup(auth, provider)).user.getIdToken()
+  } catch (e) {
+    if (e.code === 'auth/popup-closed-by-user') throw Error('Sign-in popup was closed.')
+    if (e.code === 'auth/operation-not-allowed')
+      throw Error(
+        (providerName === 'apple' ? 'Apple' : 'Google') +
+          ' sign-in is disabled in your Firebase Authentication console.',
+      )
+    throw e
+  }
 }
+export const google = () => socialLogin('google')
+export const apple = () => socialLogin('apple')

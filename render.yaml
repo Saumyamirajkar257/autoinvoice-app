@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: autoinvoice-api
+    runtime: node
+    plan: free
+    buildCommand: cd backend && npm install
+    startCommand: cd backend && npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: FRONTEND_URL
+        value: https://autoinvoice.saumyamir25.workers.dev
+      - key: EMAIL_MODE
+        value: smtp
+      - key: EMAIL_PROVIDER
+        value: gmail
+      - key: EMAIL_FROM
+        value: Saumyamir25@gmail.com
+      - key: EMAIL_APP_PASSWORD
+        sync: false
+      - key: SESSION_SIGNING_KEY
+        generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        value: invoice-project-63aba

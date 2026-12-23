@@ -241,7 +241,8 @@ export default function App() {
             <div className="row">
               <button
                 className="desktop"
-                aria-label="Collapse navigation"
+                title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+                aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
                 onClick={() => fold(!collapsed)}
               >
                 <PanelLeft />
@@ -251,7 +252,22 @@ export default function App() {
               </button>
               <span className="crumb">
                 {nav.find((x) => x[0] === key)?.[1] || 'Overview'}{' '}
-                {id && ' / ' + (id === 'create' ? 'Studio' : id.slice(0, 14))}
+                {id &&
+                  ' / ' +
+                    (id === 'create'
+                      ? 'Studio'
+                      : (() => {
+                          const rec = Array.isArray(data[key])
+                            ? data[key].find((x) => x.id === id)
+                            : null
+                          return (
+                            rec?.company ||
+                            rec?.title ||
+                            rec?.description ||
+                            rec?.source ||
+                            id.slice(0, 14)
+                          )
+                        })())}
               </span>
             </div>
             <div className="row">
@@ -272,7 +288,7 @@ export default function App() {
               </button>
               {toggle}
               <button className="avatar" aria-label="Account" onClick={() => open('Account')}>
-                {brand[0]}
+                {(data.profile.businessName || data.user.name || data.user.email || 'A')[0].toUpperCase()}
               </button>
             </div>
           </div>

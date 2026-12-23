@@ -339,7 +339,7 @@ async function deliver(uid, id, now = Date.now()) {
       delete current.d.remindOn
   })
 }
-async function tick(now = Date.now()) {
+async function runTick(now = Date.now()) {
   const { spaces } = db.load()
   for (const [uid, w] of Object.entries(spaces)) {
     try {
@@ -366,22 +366,38 @@ async function tick(now = Date.now()) {
     }
   }
 }
-function start(ms = 15000) {
-  let running = false
-  async function run() {
-    if (running) return
-    running = true
-    try {
-      await tick()
-    } catch {
-      console.error('Worker could not read the billing store.')
-    } finally {
-      running = false
-    }
+let activeRun = null
+let rerun = false
+async function tick(now = Date.now()) {
+  if (activeRun) await activeRun
+  return runTick(now)
+}
+function kick() {
+  if (activeRun) {
+    rerun = true
+    return activeRun
   }
-  const timer = setInterval(run, ms)
+  activeRun = new Promise((resolve) => {
+    setImmediate(async () => {
+      try {
+        do {
+          rerun = false
+          await runTick()
+        } while (rerun)
+      } catch {
+        console.error('Worker could not read the billing store.')
+      } finally {
+        activeRun = null
+        resolve()
+      }
+    })
+  })
+  return activeRun
+}
+function start(ms = 15000) {
+  const timer = setInterval(kick, ms)
   timer.unref()
-  run()
+  kick()
   return timer
 }
 module.exports = {
@@ -393,6 +409,7 @@ module.exports = {
   retry,
   statement,
   tick,
+  kick,
   start,
   deliver,
 }
