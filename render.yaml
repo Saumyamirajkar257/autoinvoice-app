@@ -25,3 +25,7 @@ services:
         generateValue: true
       - key: FIREBASE_PROJECT_ID
         value: invoice-project-63aba
+      - key: FIRESTORE_MIRROR
+        value: "true"
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false

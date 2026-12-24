@@ -100,6 +100,7 @@ app.get('/', (req, res) => {
     message: 'AutoInvoice API',
     version: '3.0.0',
     environment: process.env.NODE_ENV === 'development' ? 'development' : 'production',
+    storage: require('./database').storageMode(),
   })
 })
 
@@ -132,10 +133,25 @@ app.use((err, req, res, next) => {
 
 // Start Server
 module.exports = app
-if (require.main === module)
-  app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
-    const mode = require('./services/emailService').mode()
-    require('./worker').start()
-    console.log('AutoInvoice API listening on port', PORT)
-    console.log('Email transport', mode)
-  })
+if (require.main === module) {
+  const db = require('./database')
+  const startServer = () => {
+    const server = app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
+      const mode = require('./services/emailService').mode()
+      require('./worker').start()
+      console.log('AutoInvoice API listening on port', PORT)
+      console.log('Storage mode', db.storageMode())
+      console.log('Email transport', mode)
+    })
+    for (const sig of ['SIGTERM', 'SIGINT']) {
+      process.on(sig, () => {
+        server.close(async () => {
+          await db.flush()
+          process.exit(0)
+        })
+        setTimeout(() => process.exit(0), 5000).unref()
+      })
+    }
+  }
+  db.hydrate().finally(startServer)
+}

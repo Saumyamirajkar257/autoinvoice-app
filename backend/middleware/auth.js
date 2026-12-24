@@ -16,10 +16,44 @@ let firestore = null
 let hasServiceAccount = false
 const apps = admin.getApps ? admin.getApps() : admin.apps || []
 
+function parseServiceAccountEnv() {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+  if (!raw) return null
+  try {
+    const trimmed = raw.trim()
+    const json = trimmed.startsWith('{')
+      ? trimmed
+      : Buffer.from(trimmed, 'base64').toString('utf8')
+    const parsed = JSON.parse(json)
+    return parsed && parsed.project_id && parsed.private_key && parsed.client_email ? parsed : null
+  } catch {
+    console.warn('Invalid FIREBASE_SERVICE_ACCOUNT_JSON value.')
+    return null
+  }
+}
+
 if (!apps.length) {
   const serviceAccountPath =
     process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS
-  if (serviceAccountPath && serviceAccountPath !== 'disabled' && fs.existsSync(serviceAccountPath)) {
+  const envAccount = serviceAccountPath !== 'disabled' ? parseServiceAccountEnv() : null
+  if (envAccount) {
+    try {
+      app = admin.initializeApp({
+        credential: admin.cert(envAccount),
+        projectId: envAccount.project_id,
+      })
+      hasServiceAccount = true
+      const { getFirestore } = require('firebase-admin/firestore')
+      firestore = getFirestore(app)
+      console.log('Firebase Admin & Firestore initialized from FIREBASE_SERVICE_ACCOUNT_JSON')
+    } catch {
+      console.warn('Firebase service account initialization failed.')
+    }
+  } else if (
+    serviceAccountPath &&
+    serviceAccountPath !== 'disabled' &&
+    fs.existsSync(serviceAccountPath)
+  ) {
     try {
       const serviceAccount = require(path.resolve(serviceAccountPath))
       app = admin.initializeApp({
@@ -29,8 +63,8 @@ if (!apps.length) {
       hasServiceAccount = true
       const { getFirestore } = require('firebase-admin/firestore')
       firestore = getFirestore(app)
-      console.log('🔥 Firebase Admin & Firestore initialized successfully')
-    } catch (e) {
+      console.log('Firebase Admin & Firestore initialized from service account file')
+    } catch {
       console.warn('Firebase service account initialization failed.')
     }
   } else if (serviceAccountPath !== 'disabled' && process.env.FIREBASE_PROJECT_ID) {
@@ -43,16 +77,17 @@ if (!apps.length) {
 } else {
   app = apps[0]
   hasServiceAccount = Boolean(
-    (process.env.FIREBASE_SERVICE_ACCOUNT_PATH &&
-      process.env.FIREBASE_SERVICE_ACCOUNT_PATH !== 'disabled' &&
-      fs.existsSync(process.env.FIREBASE_SERVICE_ACCOUNT_PATH)) ||
+    parseServiceAccountEnv() ||
+      (process.env.FIREBASE_SERVICE_ACCOUNT_PATH &&
+        process.env.FIREBASE_SERVICE_ACCOUNT_PATH !== 'disabled' &&
+        fs.existsSync(process.env.FIREBASE_SERVICE_ACCOUNT_PATH)) ||
       process.env.GOOGLE_APPLICATION_CREDENTIALS,
   )
   if (hasServiceAccount) {
     try {
       const { getFirestore } = require('firebase-admin/firestore')
       firestore = getFirestore(app)
-    } catch (e) {}
+    } catch {}
   }
 }
 
@@ -102,8 +137,15 @@ async function requireAuth(req, res, next) {
       const decodedToken = await require('firebase-admin/auth')
         .getAuth(app)
         .verifyIdToken(token, hasServiceAccount)
+      const emailLower = (decodedToken.email || '').toLowerCase()
+      const linked =
+        decodedToken.email_verified && emailLower
+          ? require('../database')
+              .load()
+              .users.find((u) => u.email.toLowerCase() === emailLower)
+          : null
       req.user = {
-        uid: 'firebase:' + decodedToken.uid,
+        uid: linked ? linked.id : 'firebase:' + decodedToken.uid,
         email: decodedToken.email,
         name: decodedToken.name || decodedToken.email?.split('@')[0] || 'User',
         admin: Boolean(decodedToken.admin),
